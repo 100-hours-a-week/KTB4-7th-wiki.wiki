@@ -88,7 +88,7 @@
 
 | 분류 | 기술 |
 |---|---|
-| Frontend | React  | TypeScript |
+| Frontend |  |
 | Backend |  |
 | AI |  |
 | Cloud |  |
