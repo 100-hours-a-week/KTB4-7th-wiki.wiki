@@ -1,8 +1,8 @@
 # 장사나침반 (가칭)
 
-### 프로젝트 기간: YYYY.MM.DD ~ YYYY.MM.DD · 총 12주
+### 프로젝트 기간: 2026.08.24 ~ 2026.11.17 
 
-### 서비스 바로가기: 배포 후 추가 예정
+### 서비스 바로가기: 추가 예정
 
 > 흩어진 매장 데이터를 연결해 매출 변화의 관련 요인과 다음 운영 행동을 알려주는 AI 소상공인 운영 매니저
 
@@ -20,7 +20,7 @@
 
 ## 프로젝트 소개
 
-- **이름**: 장사나침반
+- **이름**: 미정
 - **분야**: 커머스·로컬·소상공인 운영
 - **대상 사용자**: 카페와 소규모 음식점을 운영하는 점주
 - **한 줄 소개**: 매장이 보유한 매출·주문·재고·리뷰 데이터를 연결하고, 운영 변화의 관련 요인과 다음 행동을 근거와 함께 제안하는 AI 서비스
@@ -74,14 +74,13 @@
 
 | 이름 | 역할 | 주요 업무 |
 |---|---|---|
-| 팀원 1 | 풀스택 | 대시보드, 매장·데이터 연결 UI, 성과 추적 화면 |
-| 팀원 2 | 풀스택 | 인증·인가, 데이터 업로드, 매장 관리 및 분석 API |
-| 팀원 3 | AI | 매출 이상 탐지, 수요 및 재고 예측 |
-| 팀원 4 | AI | 리뷰 분석, 변화 요인 추출, 행동 제안 및 평가 |
-| 팀원 5 | 클라우드 | 클라우드 인프라, 데이터 파이프라인, 배포 및 모니터링 |
-| 팀원 6 | 클라우드 | MLOps, 부하 테스트, 보안 및 비용 최적화 |
+| belle.park(박채원) | 풀스택 | -- |
+| lucan.seo(서승민) | 풀스택 | -- |
+| hector.lee(이호준) | AI | -- |
+| jena.yang(양우회) | AI | -- |
+| jake.lee(이용주) | 클라우드 | -- |
+| rosa.jung(정윤지) | 클라우드 | -- |
 
-※ 클라우드 인원이 1명일 경우 팀원 5와 6의 업무를 통합합니다.
 
 ## 기술 스택
 
@@ -89,58 +88,19 @@
 
 | 분류 | 기술 |
 |---|---|
-| Frontend | Next.js, React, TypeScript, TanStack Query, Recharts |
-| Backend | Spring Boot, Java, JPA, FastAPI |
-| AI | Python, Pandas, Scikit-learn, LightGBM, Sentence Transformers, LLM API |
-| Database | PostgreSQL, Redis |
-| Storage | AWS S3 |
-| Messaging | AWS SQS |
-| Infrastructure | AWS ECS 또는 EKS, RDS, CloudFront, ALB |
-| Monitoring | CloudWatch, Prometheus, Grafana |
-| Security | JWT/OAuth2, AWS Secrets Manager, KMS |
-| CI/CD | GitHub Actions, Docker, Terraform |
-| Collaboration | GitHub, Jira 또는 Notion, Figma |
+| Frontend |  |
+| Backend |  |
+| AI |  |
+| Cloud |  |
 
 ## 개발 일정
 
 | 기간 | 주요 작업 |
 |---|---|
-| 1~2주차 | 사용자 조사, 요구사항 정의, 데이터 표준 설계, UI 설계 |
-| 3~4주차 | 인증·매장 관리, CSV 업로드, 컬럼 매핑 및 데이터 검증 |
-| 5~6주차 | 대시보드, 매출 이상 탐지, 리뷰 분석 개발 |
-| 7~8주차 | 상품 수요·재고 예측, AI 행동 카드 개발 |
-| 9~10주차 | 비동기 데이터 파이프라인, 서비스 및 AI 통합 |
-| 11주차 | 부하·보안·장애 복구 테스트, AI 성능 평가 |
-| 12주차 | 운영 안정화, 배포, 시연 데이터 및 발표 준비 |
-
+  작성예정 | 작성예정
 ## 아키텍처 구조
+   미정
 
-```mermaid
-flowchart LR
-    U[점주] --> FE[Web Dashboard]
-    FE --> API[Backend API]
-
-    POS[POS CSV·API] --> CON[Data Connector]
-    ORD[주문·재고 데이터] --> CON
-    REV[매장 보유 리뷰] --> CON
-
-    CON --> S3[(Raw Data / S3)]
-    CON --> Q[Message Queue]
-    Q --> ETL[검증·정규화·개인정보 제거]
-    ETL --> DB[(PostgreSQL)]
-
-    DB --> AI[AI Analysis Service]
-    AI --> INS[이상 탐지·수요 예측·리뷰 분석]
-    INS --> DB
-
-    API --> DB
-    API --> CACHE[(Redis)]
-    API --> FE
-
-    MON[Monitoring] --> API
-    MON --> CON
-    MON --> AI
-```
 
 ### 데이터 처리 과정
 
@@ -185,20 +145,6 @@ flowchart LR
 - 프로젝트 기준 서비스 가용성: **99.5%**
 
 ## API 명세서
-
-| Method | Endpoint | 설명 |
-|---|---|---|
-| POST | `/api/stores` | 매장 등록 |
-| POST | `/api/data-sources/uploads` | 매장 데이터 업로드 |
-| POST | `/api/data-sources/sync` | 데이터 동기화 요청 |
-| GET | `/api/jobs/{jobId}` | 데이터 처리 상태 조회 |
-| GET | `/api/dashboard/summary` | 매장 핵심 지표 조회 |
-| GET | `/api/insights` | 매출 변화 및 관련 요인 조회 |
-| GET | `/api/forecasts` | 상품별 수요 예측 조회 |
-| GET | `/api/reviews/topics` | 리뷰 주제 분석 결과 조회 |
-| GET | `/api/action-cards` | AI 운영 행동 카드 조회 |
-| POST | `/api/action-cards/{id}/execute` | 행동 실행 기록 |
-| GET | `/api/reports/weekly` | 주간 운영 보고서 조회 |
 
 - 상세 API 명세서: 작성 후 링크 추가 예정
 
