@@ -35,7 +35,7 @@
 ### 초기 MVP 설정
 
 <details>
-<summary><strong>Release 1 초기 MVP 상세 내용 보기</strong></summary>
+<summary><strong>Release 1 MVP 상세 내용</strong></summary>
 
 #### 주요 사용자
 
