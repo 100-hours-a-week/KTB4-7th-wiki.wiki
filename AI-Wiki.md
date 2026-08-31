@@ -132,7 +132,6 @@ LLM에 원본 표를 주입하지 않고, 서버가 산출한 확정 지표 JSON
 | LightGBM (규제 강화) | | | | | |
 
 - 베이스라인을 이기지 못하는 모델은 탈락한다.
-- horizon별 분리 결과는 "예측은 월초 참고용이며, 매일 갱신되는 솔루션은 별도 근거로 생성한다"는 설계 판단의 근거로 사용한다.
 
 ## 6. 성능 측정 계획
 
@@ -148,3 +147,191 @@ LLM에 원본 표를 주입하지 않고, 서버가 산출한 확정 지표 JSON
 | 처리량 (RPS) | 측정 예정 | 3배 이상 | 요청 경로에서 추론 제거 |
 
 > Before는 최적화 전 코드로 실측한다. 미최적화 버전을 별도 브랜치로 유지해 동일 조건에서 두 번 측정한다.
+# 단계 3: 서비스 아키텍처 모듈화
+
+> 작성일: 2026-08-31 · 담당: AI 파트
+> 관련 문서: [[단계2-모델-추론-성능-최적화]]
+
+## 1. 아키텍처 다이어그램
+
+```mermaid
+flowchart TB
+    subgraph Client["클라이언트"]
+        FE["웹 프론트엔드<br/>대시보드 · 솔루션 · 챗 UI"]
+    end
+
+    subgraph Backend["백엔드"]
+        GW["API Gateway / BFF<br/>인증 · 라우팅"]
+        ING["데이터 수집 모듈<br/>POS 업로드 · 검증 · 정규화"]
+        ANL["분석 모듈<br/>매출집계 · 고정비 · 순익<br/>툴 API 제공"]
+    end
+
+    subgraph AI["AI 서비스 (독립 배포)"]
+        PRED["예측 서비스<br/>FastAPI + 선정 모델"]
+        SOL["솔루션 서비스<br/>Claude Sonnet 4.5<br/>에이전트 · 툴 오케스트레이션"]
+    end
+
+    subgraph Batch["배치 계층"]
+        SCH1["월간 배치<br/>업로드 트리거"]
+        SCH2["일간 배치<br/>00:00"]
+        TRAIN["재학습 파이프라인"]
+    end
+
+    subgraph Data["데이터 계층"]
+        RAW[("원장 DB<br/>거래 원본")]
+        AGG[("집계 테이블<br/>daily_sales_agg<br/>hourly_profile")]
+        PREDDB[("prediction")]
+        SOLDB[("daily_solution<br/>saved_solution")]
+        REG[("모델 레지스트리")]
+        CACHE[("Redis<br/>prompt · 응답 캐시")]
+    end
+
+    FE --> GW
+    GW --> ING & ANL
+    GW -->|SSE| SOL
+    ING -->|"파서 어댑터<br/>Toss / OKPOS"| RAW
+    RAW -->|"ETL · 05시 cutoff"| AGG
+    ANL --> AGG
+    SCH1 --> PRED
+    SCH1 --> TRAIN
+    SCH2 --> SOL
+    PRED --> AGG
+    PRED --> PREDDB
+    PRED --> REG
+    TRAIN --> REG
+    SOL -->|"툴 호출"| ANL
+    SOL --> PREDDB
+    SOL --> SOLDB
+    SOL <--> CACHE
+```
+
+## 2. 모듈별 책임과 분리 근거
+
+| 모듈 | 책임 (domain) | 왜 이 경계로 분리했는가 |
+| --- | --- | --- |
+| **데이터 수집 모듈** | POS 파일 업로드·검증, 영업일 05시 cutoff 재집계, 취소 건 소급 처리, 카테고리 정규화 | POS 벤더별 포맷이 계속 추가된다(토스 → OK POS → 기타). **어댑터 패턴**으로 파서만 교체 가능하도록 격리. 신규 POS 지원 시 다른 모듈 무변경 |
+| **분석 모듈** | 매출 집계, 고정비 반영 순익, 시간대별 기여이익, 내부 툴 API 제공 | 결정론적 계산 영역. 회계 로직은 정확성이 요구되므로 확률적 생성과 물리적으로 분리한다. **대시보드와 챗봇 툴이 이 모듈을 공유**해 로직 중복을 제거 |
+| **예측 서비스** | 피처 생성, 모델 추론, 월간 배치 예측 | 재학습·모델 교체 주기가 서비스 배포 주기와 다르다. 모델 롤백이 서비스 롤백을 유발해서는 안 된다. Python ML 스택 의존성을 백엔드에서 격리 |
+| **솔루션 서비스** | 프롬프트 조립, Claude 호출, 에이전트 툴 오케스트레이션, SSE 스트리밍 | **외부 API 의존 = 장애 격리 대상.** Anthropic API 장애 시에도 대시보드 분석은 정상 동작해야 한다. 지연 특성(초 단위)이 달라 스케일링 단위도 별도여야 한다 |
+| **배치 계층** | 월간 예측·재학습, 일간 솔루션 생성 | CPU 사용 패턴이 온라인 요청과 완전히 다르다. 동일 인스턴스에서 실행하면 배치가 온라인 응답 지연을 밀어낸다 |
+
+### 2.1 에이전트 구조 (솔루션 서비스 내부)
+
+```
+사용자 질문 → Claude Sonnet 4.5 (단일 에이전트, 툴 선택)
+  ├ get_sales_summary(period)        기간 매출 · 전월비 · 추세
+  ├ get_category_breakdown(period)   카테고리 · 상품별 기여도
+  ├ get_hourly_profile(dow)          요일 × 시간 매출 분포
+  ├ get_forecast(month)              저장된 예측 조회
+  ├ get_profit(period)               고정비 반영 순익
+  └ get_review_summary(period)       리뷰 긍부정 요약
+→ 결과 종합 → SSE 스트리밍 응답
+```
+
+툴은 전부 분석 모듈의 결정론적 조회 API다. **계산은 코드가, 해석은 모델이** 담당한다. 툴은 6개 이하로 유지해 설명 중복에 따른 오선택을 방지한다.
+
+## 3. 모듈 간 인터페이스 설계
+
+### 3.1 예측 서비스
+
+```http
+POST /v1/forecast/batch
+Content-Type: application/json
+
+{ "store_id": "st_001", "target_month": "2026-09" }
+
+→ 202 Accepted
+{ "job_id": "job_..." }
+```
+
+```http
+GET /v1/forecast?store_id=st_001&month=2026-09
+
+→ 200 OK
+{
+  "store_id": "st_001",
+  "model_version": "ridge_v2",
+  "predictions": [
+    { "date": "2026-09-01", "value": 412000, "lower": 365000, "upper": 459000 }
+  ],
+  "generated_at": "2026-09-01T02:00:00Z"
+}
+```
+
+### 3.2 솔루션 서비스
+
+```http
+GET /v1/solutions/today?store_id=st_001
+
+→ 200 OK
+{
+  "generated_at": "2026-09-01T00:00:00Z",
+  "expires_at": "2026-09-02T00:00:00Z",
+  "solutions": [
+    {
+      "rank": 1,
+      "title": "평일 14~17시 프로모션 진행",
+      "body": "오후 시간대 매출이 낮아요. 이 시간에 할인이나 이벤트를 테스트해보세요.",
+      "evidence": { "metric": "hourly_contribution", "period": "14-17", "value": 30000 }
+    }
+  ]
+}
+```
+
+```http
+POST /v1/chat/sessions/{sessionId}/messages
+Content-Type: text/event-stream
+
+{ "query": "이번 달 매출 왜 떨어졌어?" }
+
+→ SSE
+data: {"type":"delta","text":"..."}
+data: {"type":"done","tokens":{"in":1240,"out":380},"cached":true}
+```
+
+### 3.3 분석 모듈 (내부 툴 API — 대시보드·챗봇 공용)
+
+```
+GET /internal/v1/sales/summary?store_id=&period=
+GET /internal/v1/sales/categories?store_id=&period=
+GET /internal/v1/sales/hourly-profile?store_id=&dow=
+GET /internal/v1/profit?store_id=&period=
+GET /internal/v1/reviews/summary?store_id=&period=
+```
+
+### 3.4 공통 규약
+
+| 항목 | 내용 |
+| --- | --- |
+| 버저닝 | URL 경로(`/v1`) + 응답에 `model_version`, `prompt_version` 포함 |
+| 비동기 작업 | 업로드·분석·예측은 `202 Accepted` + `job_id` 폴링 (분석 성공/실패 인터스티셜과 정합) |
+| 데이터 포맷 | JSON, 금액은 정수(원), 날짜는 ISO 8601, 영업일 05:00 cutoff 적용값 |
+| 계약 관리 | OpenAPI 스펙을 레포에 커밋, 스펙 우선 개발 |
+| 저장 스냅샷 | `saved_solution`은 생성 시점의 `model_version`, `prompt_version`, `evidence`를 함께 저장 |
+| 보안 | `sessionId`·`store_id` 소유권 서버 검증. API 키는 솔루션 서비스에만 보관 |
+
+## 4. 모듈화 기대 효과
+
+1. **모델 교체 시 영향 범위 0** — 4종 비교 후 어떤 모델이 선정되어도 `/v1/forecast` 응답 스키마가 동일하면 백엔드·프론트 변경 없이 예측 서비스 컨테이너만 재배포한다.
+2. **POS 포맷 추가 시 파서 1개** — OK POS(김밥집) 대응은 어댑터 클래스 추가로 완료되며 분석·예측 모듈은 무변경이다.
+3. **장애 격리** — Anthropic API 장애 시 솔루션·챗봇만 degrade되고 매출 분석·예측 조회는 정상 서비스된다.
+4. **로직 단일화** — 챗봇 툴과 대시보드가 동일한 분석 모듈 API를 사용해 화면과 챗봇의 수치가 구조적으로 일치한다. 별도 구현 시 필연적으로 발생하는 수치 불일치가 원천 차단된다.
+5. **병렬 개발** — OpenAPI 스펙 확정 후 AI 파트와 백엔드 파트를 동시 진행하며, mock 응답으로 통합 대기가 없다.
+6. **독립 스케일링** — 솔루션 서비스는 I/O 대기가 길어 워커 수 증설 방향, 예측 서비스는 배치라 스케줄 시간대에만 자원을 할당한다.
+
+## 5. 시나리오 기반 검증
+
+| 변경 요구 | 영향 모듈 | 무변경 모듈 |
+| --- | --- | --- |
+| 신규 POS(배달 플랫폼 등) 지원 | 데이터 수집 (파서 어댑터 1개) | 분석 · 예측 · 솔루션 · 프론트 |
+| 예측 모델 교체 (Ridge ↔ LightGBM) | 예측 서비스 | 백엔드 · 프론트 · 솔루션 |
+| LLM 모델 / 프롬프트 변경 | 솔루션 서비스 | 분석 · 예측 · 프론트 |
+| 순익 계산식 변경 (야간 가산 인건비 추가) | 분석 모듈, 정보 입력 화면 | 예측 · 솔루션 (툴 스키마 유지 시) |
+| 솔루션 카드 3개 → 5개 | 솔루션 서비스 프롬프트, 프론트 | 분석 · 예측 |
+| 챗봇 툴 추가 (예: 경쟁점 비교) | 분석 모듈 + 솔루션 서비스 툴 등록 | 예측 · 프론트 |
+
+## 6. 미확정 항목
+
+- [ ] 실제 영업시간 확정 (데이터상 09~02시, 05시 cutoff 근거 확보 필요)
+- [ ] 인건비 입력 방식 확정 → `get_profit` 툴 스키마 확정
+- [ ] 챗봇 대화 이력 정책 확정 (화면설계서 내 모순 해소) → 세션 테이블 설계
