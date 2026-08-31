@@ -101,6 +101,18 @@ LLM에 원본 표를 주입하지 않고, 서버가 산출한 확정 지표 JSON
 
 **근거** · 툴이 무거우면 호출 왕복이 누적되어 30초 타임아웃(화면설계서 정의)에 걸린다.
 
+### 3.10 단일 에이전트 그래프 (LangGraph)
+
+솔루션 서비스의 챗봇은 LangGraph 기반 단일 에이전트로 구성한다.
+그래프는 `agent`(모델 호출) ↔ `tools`(툴 실행) 두 노드의 조건부 사이클이며,
+멀티 에이전트로 분리하지 않는다.
+
+**근거** · 하위 작업이 짧고 순차적이라 서브 에이전트로 나누면 LLM 호출이
+2~3배로 늘어 지연·비용이 증가하고 장애 지점 추적이 어려워진다.
+LangGraph를 채택한 이유는 그래프 분기가 필요해서가 아니라,
+툴 실패 시 폴백 처리와 각 스텝의 토큰·지연 관측이 표준화되어
+단계 2의 성능 측정에 그대로 활용할 수 있기 때문이다.
+
 ## 4. 명시적으로 배제한 기법
 
 | 기법 | 배제 사유 |
@@ -217,18 +229,36 @@ flowchart TB
 
 ### 2.1 에이전트 구조 (솔루션 서비스 내부)
 
-```
-사용자 질문 → Claude Sonnet 4.5 (단일 에이전트, 툴 선택)
-  ├ get_sales_summary(period)        기간 매출 · 전월비 · 추세
-  ├ get_category_breakdown(period)   카테고리 · 상품별 기여도
-  ├ get_hourly_profile(dow)          요일 × 시간 매출 분포
-  ├ get_forecast(month)              저장된 예측 조회
-  ├ get_profit(period)               고정비 반영 순익
-  └ get_review_summary(period)       리뷰 긍부정 요약
-→ 결과 종합 → SSE 스트리밍 응답
+LangGraph 기반 단일 에이전트. `agent` ↔ `tools` 두 노드의 조건부 사이클로 구성한다.
+
+```mermaid
+flowchart LR
+    START([질문]) --> AG[agent<br/>Claude Sonnet 4.5]
+    AG -->|tool_calls 있음| TL[tools<br/>분석 모듈 조회]
+    TL --> AG
+    AG -->|tool_calls 없음| END([SSE 스트리밍 응답])
 ```
 
-툴은 전부 분석 모듈의 결정론적 조회 API다. **계산은 코드가, 해석은 모델이** 담당한다. 툴은 6개 이하로 유지해 설명 중복에 따른 오선택을 방지한다.
+**등록 툴 (6종, 전부 분석 모듈의 결정론적 조회 API)**
+
+| 툴 | 반환 |
+| --- | --- |
+| `get_sales_summary(period)` | 기간 매출 · 전월비 · 추세 |
+| `get_category_breakdown(period)` | 카테고리 · 상품별 기여도 |
+| `get_hourly_profile(dow)` | 요일 × 시간 매출 분포 |
+| `get_forecast(month)` | 저장된 월간 예측 조회 |
+| `get_profit(period)` | 고정비 반영 순익 |
+| `get_review_summary(period)` | 리뷰 긍부정 요약 |
+
+**설계 원칙**
+
+- 툴은 6개 이하로 유지해 설명 중복에 따른 오선택을 방지한다.
+- 계산은 코드가, 해석은 모델이 담당한다. 툴은 사전 집계 테이블 조회만 수행(목표 50ms 이내).
+- **대화 이력은 checkpointer가 아닌 `chat_message` 테이블에 저장한다.**
+  그래프 실행 상태와 화면 표시용 메시지는 용도가 다르며,
+  소유권 검증 · 보관 기간 배치 · 감사 로그가 모두 메시지 테이블에 걸리기 때문이다.
+  그래프 진입 시 최근 N개 메시지를 조회해 `state.messages`로 주입한다.
+- 툴 실행 실패 시 `agent` 노드로 복귀해 재시도하며, 2회 실패 시 실패 문구를 반환한다.
 
 ## 3. 모듈 간 인터페이스 설계
 
