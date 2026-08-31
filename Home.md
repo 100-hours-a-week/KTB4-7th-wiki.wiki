@@ -108,8 +108,7 @@
 
 ## API 명세서
 
-- 상세 API 명세서: 작성 후 링크 추가 예정
-
+- 상세 API 명세서:(https://docs.google.com/spreadsheets/d/1rmT9X-Z9pL4gB3M1ZuHCPky8Lvoq0sL9T687qhKlgKQ/edit?gid=0#gid=0)
 ## 하위 위키 보기
 
 - Frontend Wiki: 작성 후 링크 추가 예정
