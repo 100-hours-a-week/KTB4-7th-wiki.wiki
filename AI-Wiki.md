@@ -1,8 +1,8 @@
-# 단계 1. 모델 API 설계
+# 1단계 — 모델 API 설계
 
 > [API 명세서 스프레드시트 바로가기](https://docs.google.com/spreadsheets/d/1rmT9X-Z9pL4gB3M1ZuHCPky8Lvoq0sL9T687qhKlgKQ)
 
-맴매의 AI는 **예측(그 달 일별 매출 수치)** 과 **솔루션 생성(오늘의 카드 + AI 인사이트)** 을 별도 모듈로 나눠 담당한다. 매출 원본은 월 중에 바뀌지 않으므로 예측은 업로드 시 1번만 배치로 계산하고, 솔루션은 업로드 직후·매일 00:00 두 번 생성한다. 모든 호출은 동기(즉시 응답)다.
+맴매의 AI는 **예측(그 달의 일별 매출 예상 수치)** 과 **솔루션 생성(오늘의 카드 + AI 인사이트)** 을 별도 모듈로 나눠 담당한다. 매출 원본은 월 중에 바뀌지 않으므로 예측은 업로드 시 1번만 배치로 계산하고, 솔루션은 업로드 직후·매일 00:00 두 번 생성한다. MVP(v1)에서 모든 호출은 동기(즉시 응답)다.
 
 ---
 
@@ -20,7 +20,7 @@
 
 ### AI → BE API (챗봇 에이전트 툴)
 
-챗봇이 답변 중 필요한 지표를 직접 조회하는 6개 툴. 전부 BE 분석 모듈의 사전 집계 테이블 조회이며, 매출분석(CO) 화면과 계산 로직을 공유한다.
+챗봇이 답변 중 필요한 지표를 직접 조회하는 6개 툴. BE 분석 모듈의 사전 집계 테이블을 조회하며, 매출분석(CO) 화면과 계산 로직을 공유한다.
 
 | 엔드포인트 | 메서드 | 기능 |
 |---|---|---|
@@ -170,17 +170,21 @@
 | 500 | 답변 생성 실패 |
 
 ---
-
-### 📌 (4) 메뉴 사진 인식 — `POST /internal/ai/menu-recognition` (v2)
+### 📌 (4) 메뉴 사진 인식 — `POST /internal/ai/menu-recognition` (v2) 
 
 📥 **입력**: `storeId`(필수), `image`(필수, 메뉴판 이미지)
+
 📤 **출력**: `detectedItems` 배열 (이름 / 가격 / 신뢰도)
+
 ⚠️ **에러**: 400(지원하지 않는 형식), 422(인식 실패)
+
 
 ### 📌 (5) 리뷰 요약 배치 — `POST /internal/ai/reviews/summarize` (v3)
 
 📥 **입력**: `storeId`(필수), `reviews`(필수, 크롤링된 리뷰 원문 배열)
+
 📤 **출력**: `sentimentSummary`, `keyPhrases`
+
 ⚠️ **에러**: 422(분석할 리뷰 없음)
 
 리뷰 수집 시점에 1회만 호출해 요약을 저장하고, 챗봇·솔루션 생성은 저장된 요약만 참조한다(요청마다 원문을 주입하면 입력 토큰이 폭증하므로 배치화).
@@ -232,8 +236,8 @@ sequenceDiagram
 ---
 
 ## 4. API 호출 예시와 응답
-
-### (1) 매출 예측 배치
+<details>
+<summary><strong>✅ 예시1. 매출 예측 배치</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/forecast/batch \
@@ -253,8 +257,10 @@ curl -X POST https://ai-internal.internal/internal/ai/forecast/batch \
   "modelVersion": "ridge_v1"
 }
 ```
+</details>
 
-### (2) 솔루션 생성
+<details>
+<summary><strong>✅ 예시2. 솔루션 생성</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/solutions/generate \
@@ -275,8 +281,9 @@ curl -X POST https://ai-internal.internal/internal/ai/solutions/generate \
   "aiInsight": "이번 달 매출은 지난달 대비 12% 감소했습니다."
 }
 ```
-
-### (3) 챗봇 답변
+</details>
+<details>
+<summary><strong>✅ 예시3. 챗봇 답변</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/chat/messages \
@@ -294,6 +301,8 @@ data: {"answerChunk":"오늘 솔루션은 오후 14~17시 매출이","evidence":
 data: {"answerChunk":" 다른 시간대보다 낮아서 나온 거예요.","evidence":{"metric":"hourly_contribution","period":"14-17","value":30000}}
 data: [DONE]
 ```
+</details>
+
 
 > 위 예시는 현재 설계된 계약(스펙)이다. 실제 응답값은 예측모델 스텁 서버 구현 후 테스트해 캡처할 예정이며, 확정되는 대로 이 문서에 실제 테스트 결과로 갱신한다.
 
@@ -302,9 +311,7 @@ data: [DONE]
 ## 5. 확인이 필요한 사항
 
 - 예측 모델 최종 선정(Ridge / Prophet / LightGBM, 데이터 부족 시 선형회귀) — 정확도·학습/추론 비용 비교 후 결정
-- `forecast/batch` 504 발생 시 복구 방안 — 그 달 예측 전체가 없는 상태가 되므로
-  BE 재시도(1회) 또는 사용자 "다시 시도" 유도 중 택일. 
-  2단계 성능 측정에서 전 구간 실측 후 동기 유지 여부를 최종 확인한다.
+- `forecast/batch` 실패 시 재시도 정책 (실패하면 그 달 전체 예측이 없는 상태가 되므로 영향이 큼)
 - 서버간 인증 방식 (API Key vs mTLS) 최종 확정
 
 # 모델 추론 성능 최적화
