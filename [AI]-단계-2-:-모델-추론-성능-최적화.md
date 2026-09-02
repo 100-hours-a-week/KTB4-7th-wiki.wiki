@@ -343,13 +343,12 @@ L2 규제가 예측을 평균으로 수축시키는 특성과, 해당 구간 학
 
 ### 7.1.1 왜 vLLM인가
 
-로컬 모델 서빙에 순수 `transformers`가 아닌 **vLLM**을 택한 이유는 세 가지임.
+`transformers`가 아닌 vLLM을 택한 이유는 두 가지임.
 
-1. **실서비스 조건과 동일하게 측정하기 위해서.** `transformers`의 `.generate()`는 continuous batching·PagedAttention 같은 최적화가 없어 동시 요청 처리 속도가 실제 프로덕션 서빙 엔진보다 훨씬 느리게 나옴. 실서비스에 올릴 때 실제로 쓸 서빙 엔진(vLLM 계열)과 같은 조건으로 재야 Claude API와 공정하게 비교할 수 있음. 동시4건/8건, 처리량(건/분) 수치는 모두 vLLM의 배치 처리 능력을 전제로 한 값임.
-2. **AWQ 양자화 지원.** 후보 모델 대부분(qwen3-14b, gemma-4-12b, exaone-3.5-7.8b, qwen2.5-32b 등)이 AWQ 양자화본이며, vLLM이 이를 네이티브로 지원함.
-3. **라이브러리 버전 충돌 해결.** 초기에 다른 방식으로 접근했을 때 `torchvision`/`torchaudio` 등 라이브러리 버전 충돌이 반복적으로 발생했으나, vLLM 기반으로 통일하며 근본적으로 해결됨.
+- **실서비스 조건과 동일하게 측정하기 위해서.** `transformers`의 `.generate()`는 continuous batching·PagedAttention 같은 최적화가 없어 동시 요청 처리 속도가 실제 프로덕션 서빙 엔진보다 훨씬 느림. 동시4건/8건 처리량 수치는 이 최적화를 전제로 한 값이라, Claude API와 공정하게 비교하려면 실서비스에 쓸 엔진과 같은 조건이어야 함.
+- **AWQ 양자화 지원.** 후보 모델 대부분이 AWQ 양자화본이며, vLLM이 이를 네이티브로 지원함.
 
-**예외 및 한계** — CPU 벤치마크(qwen2.5-1.5b)만은 vLLM이 아니라 `transformers`로 실행함. vLLM의 CPU 백엔드는 별도 빌드가 필요해 Colab 환경에서 사용 불가하기 때문. 따라서 현재 CPU vs GPU 속도 비교는 "같은 서빙 엔진으로 하드웨어만 바꾼" 비교가 아니라 "vLLM(GPU) vs transformers(CPU)" 비교이며, CPU 쪽이 느리게 나온 데에는 하드웨어 차이뿐 아니라 서빙 엔진 차이도 섞여 있을 수 있음.
+**예외** — CPU 벤치마크(qwen2.5-1.5b)만은 vLLM의 CPU 백엔드가 Colab에서 지원되지 않아 `transformers`로 실행함. 따라서 CPU vs GPU 비교는 하드웨어 차이뿐 아니라 서빙 엔진 차이도 섞여 있음.
 
 
 ### 7.2 결론
