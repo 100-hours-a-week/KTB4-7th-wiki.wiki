@@ -1,5 +1,19 @@
 ## 인프라 설계를 위한 상황 정의 및 구성 결정
 
+### 설계 문서 
+- 해당 문서에는 핵심 결정과 근거를 요약하였고, 상세한 비교 및 결정 과정은 아래 문서에 별도로 정리하였습니다.
+
+| 구분 | 결정 | 상세 문서 |
+| --- | --- | --- |
+| 서비스 규모 및 요구사항 | 초기 사용자 30명 기준 | [[1. 상황정의 \|https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-1.-%EC%83%81%ED%99%A9%EC%A0%95%EC%9D%98]] |
+| CSP | AWS | [2-0. CSP 비교 및 선택](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#0-csp-%EA%B2%B0%EC%A0%95) |
+| Frontend | React CSR + Cloudflare Workers Static Assets | [2-1. Frontend 배포 방식 결정](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#1-%ED%94%84%EB%A1%A0%ED%8A%B8) |
+| Backend / AI | EC2 서버 분리 | [2-2. Backend / AI 서버 구성](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#2-%EB%B0%B1%EC%97%94%EB%93%9C-%EC%84%9C%EB%B2%84%EC%99%80-ai-%EC%84%9C%EB%B2%84-%EB%B6%84%EB%A6%AC-%EA%B2%B0%EC%A0%95) |
+| Database | RDS PostgreSQL 1개 인스턴스 | [2-3. Database 구성 결정](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#3-%EB%8D%B0%EC%9D%B4%ED%84%B0-%EB%B2%A0%EC%9D%B4%EC%8A%A4---rds-ec2-%EC%9D%B8%EC%8A%A4%ED%84%B4%EC%8A%A4-%EB%AA%87-%EA%B0%9C) |
+| 전체 아키텍처 | 인프라 구성 아키텍처 | [[3. 인프라 구성 아키텍처 \|https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-3.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98]] |
+
+
+
 ### 상황 정의
 
 우리 서비스는 매출 데이터를 기반으로 개인 카페 점주에게 분석 결과와 운영 솔루션을 제공하는 초기 MVP 서비스이다.
@@ -21,20 +35,6 @@
 
 > **안정적인 서비스 제공을 통한 초기 사용자 신뢰 확보를 우선하고, 필요한 안정성을 충족한 범위 안에서 비용을 최적화한다.**
 
-
-
-
-### 설계 문서 
-- 해당 문서에는 정리본 및 결론 위주로 작성하였고, 더 상세한 비교 및 결정 과정 내용은 각각 문서에 따로 남겨두었습니다. 
-
-| 구분 | 결정 | 상세 문서 |
-| --- | --- | --- |
-| 서비스 규모 및 요구사항 | 초기 사용자 30명 기준 | [[1. 상황정의 \|https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-1.-%EC%83%81%ED%99%A9%EC%A0%95%EC%9D%98]] |
-| CSP | AWS | [2-0. CSP 비교 및 선택](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#0-csp-%EA%B2%B0%EC%A0%95) |
-| Frontend | React CSR + Cloudflare Workers Static Assets | [2-1. Frontend 배포 방식 결정](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#1-%ED%94%84%EB%A1%A0%ED%8A%B8) |
-| Backend / AI | EC2 서버 분리 | [2-2. Backend / AI 서버 구성](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#2-%EB%B0%B1%EC%97%94%EB%93%9C-%EC%84%9C%EB%B2%84%EC%99%80-ai-%EC%84%9C%EB%B2%84-%EB%B6%84%EB%A6%AC-%EA%B2%B0%EC%A0%95) |
-| Database | RDS PostgreSQL 1개 인스턴스 | [2-3. Database 구성 결정](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#3-%EB%8D%B0%EC%9D%B4%ED%84%B0-%EB%B2%A0%EC%9D%B4%EC%8A%A4---rds-ec2-%EC%9D%B8%EC%8A%A4%ED%84%B4%EC%8A%A4-%EB%AA%87-%EA%B0%9C) |
-| 전체 아키텍처 | 인프라 구성 아키텍처 | [[3. 인프라 구성 아키텍처 \|https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-3.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98]] |
 
 
 
