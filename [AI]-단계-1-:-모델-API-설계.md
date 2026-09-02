@@ -179,7 +179,7 @@
 * **에러**: 400(지원하지 않는 형식), 422(인식 실패)
 
 
-### 📌 (5) 리뷰 요약 배치 — `POST /internal/ai/reviews/summarize` (v3)
+### (5) 리뷰 요약 배치 — `POST /internal/ai/reviews/summarize` (v3)
 
 * **입력**: `storeId`(필수), `reviews`(필수, 크롤링된 리뷰 원문 배열)
 
