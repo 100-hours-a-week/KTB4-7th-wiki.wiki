@@ -35,9 +35,9 @@
 
 ## 2. API의 입력(JSON)과 출력 형식
 
-### 📌 (1) 매출 예측 배치 — `POST /internal/ai/forecast/batch`
+###  (1) 매출 예측 배치 — `POST /internal/ai/forecast/batch`
 
-📥 **입력**
+#### **입력**
 ```json
 {
   "storeId": 1024,
@@ -56,7 +56,7 @@
 | targetMonth | string | O | 예측 대상 월 (YYYY-MM) |
 | salesRecords | array | O | 전처리·정형화가 끝난 월간 거래 데이터 |
 
-📤 **출력 (200)**
+#### **출력 (200)**
 ```json
 {
   "status": "SUCCESS",
@@ -68,7 +68,7 @@
 }
 ```
 
-⚠️ **에러 응답**
+#### **에러 응답**
 
 | 상태코드 | 상황 |
 |---|---|
@@ -78,11 +78,11 @@
 
 ---
 
-### 📌 (2) 솔루션 생성 — `POST /internal/ai/solutions/generate`
+### (2) 솔루션 생성 — `POST /internal/ai/solutions/generate`
 
 원본 거래 데이터가 아니라 BE가 미리 계산한 지표만 전달한다(환각 방지, 입력 토큰 절감).
 
-📥 **입력**
+#### **입력**
 ```json
 {
   "storeId": 1024,
@@ -104,7 +104,7 @@
 | triggerType | string | O | `UPLOAD`(업로드 직후 1회) / `SCHEDULED`(매일 00:00) |
 | metrics | object | O | BE 분석 모듈이 계산한 지표 묶음 (매출요약·오늘 예측 매출·시간대·카테고리 등) |
 
-📤 **출력 (200)**
+#### **출력 (200)**
 ```json
 {
   "status": "SUCCESS",
@@ -123,7 +123,7 @@
 }
 ```
 
-⚠️ **에러 응답**
+#### **에러 응답**
 
 | 상태코드 | 상황 |
 |---|---|
@@ -133,9 +133,9 @@
 
 ---
 
-### 📌 (3) 챗봇 답변 — `POST /internal/ai/chat/messages`
+### (3) 챗봇 답변 — `POST /internal/ai/chat/messages`
 
-📥 **입력**
+#### **입력**
 ```json
 {
   "userId": 1,
@@ -153,14 +153,14 @@
 | history | array | X | 최근 대화 이력 (세션 개념 없음, 사용자당 이력 하나) |
 | context | string | O | 오늘의 솔루션 상세보기 내용 |
 
-📤 **출력 (200, SSE 스트리밍 · 청크 단위)**
+#### **출력 (200, SSE 스트리밍 · 청크 단위)**
 ```json
 { "answerChunk": "오늘 솔루션 상세보기 기준으로는...", "evidence": { "metric": "sales_summary", "period": "2026-08", "value": -0.12 } }
 ```
 
 컨텍스트만으로 부족하면 LangGraph 기반 단일 에이전트가 위 1장의 AI → BE 툴 6종을 직접 호출해 지표를 조회한 뒤 답변한다.
 
-⚠️ **에러 응답**
+#### **에러 응답**
 
 | 상태코드 | 상황 |
 |---|---|
@@ -170,22 +170,22 @@
 | 500 | 답변 생성 실패 |
 
 ---
-### 📌 (4) 메뉴 사진 인식 — `POST /internal/ai/menu-recognition` (v2) 
+### (4) 메뉴 사진 인식 — `POST /internal/ai/menu-recognition` (v2) 
 
-📥 **입력**: `storeId`(필수), `image`(필수, 메뉴판 이미지)
+* **입력**: `storeId`(필수), `image`(필수, 메뉴판 이미지)
 
-📤 **출력**: `detectedItems` 배열 (이름 / 가격 / 신뢰도)
+* **출력**: `detectedItems` 배열 (이름 / 가격 / 신뢰도)
 
-⚠️ **에러**: 400(지원하지 않는 형식), 422(인식 실패)
+* **에러**: 400(지원하지 않는 형식), 422(인식 실패)
 
 
 ### 📌 (5) 리뷰 요약 배치 — `POST /internal/ai/reviews/summarize` (v3)
 
-📥 **입력**: `storeId`(필수), `reviews`(필수, 크롤링된 리뷰 원문 배열)
+* **입력**: `storeId`(필수), `reviews`(필수, 크롤링된 리뷰 원문 배열)
 
-📤 **출력**: `sentimentSummary`, `keyPhrases`
+* **출력**: `sentimentSummary`, `keyPhrases`
 
-⚠️ **에러**: 422(분석할 리뷰 없음)
+* **에러**: 422(분석할 리뷰 없음)
 
 리뷰 수집 시점에 1회만 호출해 요약을 저장하고, 챗봇·솔루션 생성은 저장된 요약만 참조한다(요청마다 원문을 주입하면 입력 토큰이 폭증하므로 배치화).
 
