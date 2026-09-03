@@ -8,6 +8,7 @@
 | 서비스 규모 및 요구사항 | 초기 사용자 30명 기준 | [[1. 상황정의 \|https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-1.-%EC%83%81%ED%99%A9%EC%A0%95%EC%9D%98]] |
 | 인프라 구성 요소 결정 | CSP, Frontend, Backend/AI, Database 등 구성 요소별 비교 및 선택  | [2. 인프라 구성 - 비교 및 결정](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95) |
 | 전체 아키텍처 | 인프라 구성 아키텍처 | [[3. 인프라 구성 아키텍처 \|https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-3.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EC%95%84%ED%82%A4%ED%85%8D%EC%B2%98]] |
+| 현재 구조의 한계 정의 | 현재 구조에서 어떤 문제가 발생할 수 있는지 | [[4. 현재 구조의 한계 정의 \|]] |
 
 
 
