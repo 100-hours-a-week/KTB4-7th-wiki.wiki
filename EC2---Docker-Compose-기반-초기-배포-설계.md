@@ -66,11 +66,11 @@ AI의 데이터 전처리와 외부 LLM 호출에서 발생하는 자원 사용 
 
 
 
-### 3. Database — RDS PostgreSQL
+### 3. Database — RDS MySQL
 
-서비스 데이터와 LangGraph 체크포인트 모두 PostgreSQL을 사용한다. 초기 규모에서는 하나의 DB 인스턴스로 충분하므로 논리적으로 분리하고, 운영의 편리성을 고려해 관리형 DB를 사용한다.
+초기 규모에서는 하나의 DB 인스턴스로 충분하므로 논리적으로 분리하고, 운영의 편리성을 고려해 관리형 DB를 사용한다.
 
-**결정: RDS PostgreSQL 1개 인스턴스 + 논리적 분리**
+**결정: RDS MySQL 1개 인스턴스 + 논리적 분리**
 
 [→ 상세 비교](https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/1%EB%8B%A8%EA%B3%84-%E2%80%90-2.-%EC%9D%B8%ED%94%84%EB%9D%BC-%EA%B5%AC%EC%84%B1-%EB%B9%84%EA%B5%90-%EB%B0%8F-%EA%B2%B0%EC%A0%95#3-%EB%8D%B0%EC%9D%B4%ED%84%B0-%EB%B2%A0%EC%9D%B4%EC%8A%A4---rds-ec2-%EC%9D%B8%EC%8A%A4%ED%84%B4%EC%8A%A4-%EB%AA%87-%EA%B0%9C)
 
@@ -85,7 +85,7 @@ AI의 데이터 전처리와 외부 LLM 호출에서 발생하는 자원 사용 
 
 별도 VPC로 분리할 요구가 없어 단일 VPC를 사용하고, 백엔드·AI 서버는 같은 퍼블릭 서브넷에 배치한다. 접근 통제를 전제로 인터넷 게이트웨이를 통해 외부와 통신하여 NAT 구성·비용을 줄인다. 현재 단일 백엔드 구조에서는 ALB 대신 백엔드 서버의 Nginx를 외부 진입점으로 사용한다.
 
-**결정: 단일 VPC + 백엔드·AI 퍼블릭 배치 + Nginx / ALB·NAT 미사용**
+**결정: 단일 VPC 내 백엔드, AI ec2 퍼블릭 서브넷 배치 + 백엔드 ec2 내 Nginx 를 사용 (ALB·NAT 미사용)**
 
 
 ### 6. 보안그룹 — 필요한 통신만 허용
