@@ -93,3 +93,9 @@ AI의 데이터 전처리와 외부 LLM 호출에서 발생하는 자원 사용 
 백엔드 API의 외부 진입점은 Nginx의 HTTPS 443으로 제한하고, 실제 애플리케이션 포트는 공개하지 않는다. AI는 백엔드에서의 요청만, DB는 필요한 백엔드·AI 서버에서의 연결만 허용한다.
 
 **결정: API 진입점만 외부 공개 + 서버별 보안그룹으로 내부 접근 제한**
+
+
+### 인프라 아키텍처
+<img width="1083" height="1008" alt="맴매_아키텍처-맴매 Architecture drawio" src="https://github.com/user-attachments/assets/593f4987-a3ea-4e04-9cd9-3a1264bb5834" />
+
+
