@@ -428,7 +428,7 @@ Ridge(13.62%)가 TimesFM-3(14.90%)를 1.28%p 앞섰으며, 추론 비용은 23�
 ### 7.4 로컬 vLLM 결론
 
 
-**채택 (2종)** — **qwen3-14b(thinking off) & qwen2.5-14b** 
+**채택 (2종)** — `qwen3-14b(thinking off)` & `qwen2.5-14b`
 * 품질 게이트 3개(숫자정합·JSON준수·툴선택)를 모두 만점
 * Apache 2.0으로 상업 이용이 가능
 * 9GB AWQ라 L4에 여유 있게 올라감
