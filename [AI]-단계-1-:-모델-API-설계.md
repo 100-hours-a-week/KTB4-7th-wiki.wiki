@@ -237,7 +237,7 @@ sequenceDiagram
 
 ## 4. API 호출 예시와 응답
 <details>
-<summary><strong>✅ 예시1. 매출 예측 배치</strong></summary>
+<summary><strong> 예시1. 매출 예측 배치</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/forecast/batch \
@@ -260,7 +260,7 @@ curl -X POST https://ai-internal.internal/internal/ai/forecast/batch \
 </details>
 
 <details>
-<summary><strong>✅ 예시2. 솔루션 생성</strong></summary>
+<summary><strong> 예시2. 솔루션 생성</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/solutions/generate \
@@ -283,7 +283,7 @@ curl -X POST https://ai-internal.internal/internal/ai/solutions/generate \
 ```
 </details>
 <details>
-<summary><strong>✅ 예시3. 챗봇 답변</strong></summary>
+<summary><strong> 예시3. 챗봇 답변</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/chat/messages \
