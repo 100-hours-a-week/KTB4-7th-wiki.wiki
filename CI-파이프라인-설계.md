@@ -168,10 +168,8 @@ Frontend는 `dev` 병합 후 정적 파일을 빌드한다. 생성한 Artifact�
 
 
 Cloudflare에서 소스코드를 다시 빌드하면 같은 Commit을 사용하더라도 빌드 환경이나 의존성 차이로 인해 E2E에서 검증한 결과물과 운영 결과물이 달라질 수 있다.
-
 따라서 GitHub Actions에서 정적 Artifact를 한 번만 생성하고, 테스트 환경에서 E2E를 통과한 동일한 Artifact를 Cloudflare 운영 환경에 배포한다.
 
-Frontend도 장애 발생 시 이전 버전으로 돌아갈 수 있도록 현재 운영 Artifact와 직전 2회 성공 배포 Artifact를 보존한다.
 
 #### 3. 배포 버전 관리
 
