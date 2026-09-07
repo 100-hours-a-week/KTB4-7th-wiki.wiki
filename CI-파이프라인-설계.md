@@ -99,6 +99,7 @@ PR 시간을 줄이기 위해 Docker 이미지 생성과 동작 확인은 dev �
 | AI Build | 논의 필요 | `push → dev` |
 | 컨테이너 실행 확인 | Backend·AI 이미지로 컨테이너를 실행하고, 기본 Health Check에 응답하는지 확인 | `push → dev`, ECR Push 전 |
 
+
 ---
 
 ### 4. CI Pipeline
