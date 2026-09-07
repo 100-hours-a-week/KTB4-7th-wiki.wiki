@@ -96,7 +96,7 @@ PR 검증을 통과한 코드가 `dev`에 병합되면 배포에 사용할 결�
 
 테스트 코드는 각 개발팀이 작성하고, 클라우드팀은 작성된 테스트가 GitHub Actions에서 자동으로 실행되도록 구성한다.
 
-Integration Test는 각 팀이 MVP 기간 안에 작성할 수 있는 핵심 연동 범위부터 적용한다. 전체 서비스 흐름을 확인하는 E2E 테스트와 배포 후 Health Check는 CI가 아닌 CD 문서에서 다룬다.
+Integration Test는 각 팀이 MVP 기간 안에 작성할 수 있는 핵심 연동 범위부터 적용한다. 배포 후 Health Check는 CI가 아닌 CD 문서에서 다룬다.
 
 ---
 
