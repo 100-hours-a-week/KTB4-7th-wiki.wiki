@@ -104,21 +104,6 @@ Integration Test는 각 팀이 MVP 기간 안에 작성할 수 있는 핵심 연
 <img width="798" height="578" alt="image" src="https://github.com/user-attachments/assets/098a3ace-832e-49a8-bc0b-63d0d111ffae" />
 
 
-#### PR 검증
-
-`feature → dev PR → 작성된 테스트 → App Build → 성공 시 dev 병합`
-
-#### 결과물 생성
-
-- Frontend  
-  `dev 병합 → 정적 Artifact 생성 → Build 결과 확인 → Artifact 보관`
-
-- Backend  
-  `dev 병합 → Docker Image Build → 컨테이너 실행 확인 → ECR Push`
-
-- AI  
-  `dev 병합 → Docker Image Build → 컨테이너 실행 확인 → ECR Push`
-
 ---
 
 ### 5. CI 결과물 관리 전략
