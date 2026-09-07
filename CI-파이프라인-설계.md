@@ -33,11 +33,7 @@
 
 ### 1. CI 도구
 
-다양한 CI 도구들이 있지만 가장 많이 사용되는 것들은 다음과 같다.
-
-- GitHub Actions
-- Jenkins
-- GitLab CI
+다양한 CI 도구들 중 가장 많이 사용되는 것들을 비교
 
 | 구분 | Jenkins | GitLab CI (Runner) | GitHub Actions |
 | --- | --- | --- | --- |
