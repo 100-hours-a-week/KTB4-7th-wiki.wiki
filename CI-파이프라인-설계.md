@@ -103,7 +103,7 @@
 | Integration Test | 애플리케이션과 DB·스토리지 등 일부 구성 요소의 연동 | `PR → dev` |
 | Application Smoke Test | 애플리케이션 Build 결과의 실행 가능 여부 → 기능 검증이 아닌, 실행에 대한 문제 찾기 및 검증 | `PR → dev` |
 | Container Smoke Test | 생성한 Backend·AI Docker Image의 실행 가능 여부 | `push → dev`, ECR Push 전 |
-| Preview Smoke Test | 생성한 Frontend 정적 Artifact의 실행 가능 여부 | `push → dev`, Artifact 보관 전 |
+| Smoke Test | 생성한 Frontend 정적 Artifact의 실행 가능 여부 | `push → dev`, Artifact 보관 전 |
 | E2E Test | Frontend·Backend·AI를 연결한 전체 사용자 흐름 | 결과물 생성 후 Cloud Workflow |
 | 배포 후 Health Check | 운영 환경에서 새 버전이 정상 실행되는지 | 운영 배포 직후 |
 
