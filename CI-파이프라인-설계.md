@@ -2,226 +2,197 @@
 
 ### 0. 문제 정의
 
-이제 서비스 개발이 활발히 진행되면서 코드가 자주 변경된다.
+Frontend, Backend, AI가 각각 별도의 Repository에서 개발되며, 2주 정도의 MVP 개발 기간 동안 코드 변경과 통합이 반복된다.
 
-이미 코드를 통합했는데 빌드가 실패하거나, 테스트하지 않은 신뢰성 없는 코드가 배포용 브랜치에 반영되는 등의 문제 상황은 우리 서비스에 치명적이다. 또, 매번 수동 검증은 시간이 오래 걸리고 담당자마다 기준이 달라 테스트나 빌드가 누락될 수 있다.
+테스트와 빌드를 매번 수동으로 실행하면 시간이 오래 걸리고, 담당자마다 검증 기준이 달라 일부 과정이 누락될 수 있다. 빌드되지 않거나 정상적으로 실행되지 않는 코드가 `dev` 브랜치에 합쳐지면 다른 팀원의 개발에도 영향을 줄 수 있다.
 
-초기 스타트업으로서 사용자들의 신뢰를 얻어야 하는 시점에서 실패로 인한 서비스 중단은 치명적이므로, 가능한 안정적인 서비스를 제공할 수 있도록 CI 전략을 설계해야 한다.
+특히 우리 서비스는 매출 분석 결과와 운영 솔루션을 제공하므로, 기능 오류나 배포 실패로 인한 서비스 중단은 초기 사용자의 신뢰에 직접적인 영향을 준다. 따라서 코드가 통합되기 전에 정해진 기준으로 테스트하고, 배포에 사용할 수 있는 결과물인지 확인해야 한다.
 
-이를 위해 빠르고 편한 배포의 자동화도 중요한 판단 지점이지만, 테스트도 매우 중요할 것으로 보인다.
+다만 짧은 MVP 개발 기간과 팀의 테스트 코드 작성 범위를 고려해 모든 종류의 테스트를 CI에 포함하지는 않는다. 각 팀이 실제로 작성하고 유지할 수 있는 테스트와 빌드·실행 확인을 우선 자동화한다.
 
+> CI의 범위는 코드 검증부터 배포 가능한 결과물 생성까지로 한정한다. 테스트 환경 구성, E2E 테스트, 운영 배포와 실패 시 복구는 CD 문서에서 별도로 다룬다.
 
->CI: 개발자가 자주 코드를 통합하더라도 서비스가 지속적으로 배포 가능한 상태를 유지하기 위한 기본적인 자동화
->
->최종 산출물은 Backend·AI의 Docker Image와 Frontend의 정적 Artifact이므로,
->
->**Source Code → Test → Build → 배포 결과물**이 하나의 일관된 흐름으로 연결되어야 한다.
->
->또한 E2E 테스트에서 검증한 결과물과 실제 운영에 배포하는 결과물이 달라지지 않도록 결과물을 한 번만 빌드하고, 동일한 Image Digest와 Frontend Artifact를 테스트 및 운영 환경에서 사용한다.
-
-
-**현재 구조 및 배포 상황**
+**현재 구조 및 CI 결과물**
 
 - Frontend, Backend, AI, Cloud가 각각 별도의 Repository로 구성
-- Frontend는 정적 Artifact를 Cloudflare에 배포
-- Backend와 AI는 Docker Image를 생성하여 각각의 EC2에 배포
+- Frontend는 정적 Artifact 생성
+- Backend와 AI는 Docker Image 생성
 - Backend와 AI 이미지는 Amazon ECR에 저장
-- Backend, AI, MySQL, S3가 정상적으로 연동되어야 핵심 기능이 동작
-- 각 저장소의 코드는 독립적으로 변경되지만 하나의 서비스로 함께 동작하므로, 저장소별 검증과 결과물을 조합했을 때의 통합 검증이 모두 필요
+- Cloud Repository는 이후 CD와 운영 배포 Workflow 관리
+- Backend, AI, MySQL, S3가 연동되어야 핵심 기능이 정상적으로 동작
+
+**CI 흐름**
+
+`Source Code → Test → Build → 결과물 실행 확인 → 배포 가능한 결과물 생성`
 
 ---
 
 ### 1. CI 도구
 
-다양한 CI 도구들 중 가장 많이 사용되는 것들을 비교
 
-| 구분 | Jenkins | GitLab CI (Runner) | GitHub Actions |
+| 구분 | Jenkins | GitLab CI | GitHub Actions |
 | --- | --- | --- | --- |
-| 소속 | 독립 서버 | GitLab 내장 | GitHub 내장 |
-| 실행 주체 | Jenkins 서버 | Runner | GitHub Runner |
-| 서버 구축 | 필수 | Runner 설치 필요 | 불필요 |
-| 온프레미스 | 매우 강함 | 강함 | 보통 |
-| 난이도 | 높음 | 중간 | 낮음 |
+| 실행 환경 | 별도 Jenkins 서버 | GitLab Runner | GitHub Runner |
+| 서버 구축 | 필요 | Runner 설치 필요 | 불필요 |
+| 저장소 연동 | 별도 설정 필요 | GitLab과 연동 | GitHub와 바로 연동 |
+| 초기 구축 부담 | 높음 | 중간 | 낮음 |
 
 출처: [Jenkins vs GitLab CI/CD vs GitHub Actions](https://velog.io/@jiho920/DevOps-CICD-3대장-실행-구조-비교-Jenkins-vs-GitLab-CICD-vs-GitHub-Actions)
 
 출처: [API 팀을 위한 CI 도구](https://apidog.com/kr/blog/best-continuous-integration-tools-api-teams/)
 
-결정 : CI 도구는 GitHub Actions를 사용한다.
+**결정: GitHub Actions를 사용한다.**
 
 | 선택 근거 | 우리 서비스와의 연결 |
 | --- | --- |
-| GitHub 저장소·PR과 연동 | 네 저장소에 동일한 병합 기준을 적용하기 쉽다. |
-| 기존 사용 경험 | 짧은 MVP 기간에 빠르게 구축하고 문제에 대응할 수 있다. |
-| 별도 CI 서버 운영 불필요 | 소규모 팀이 서버 유지보수보다 기능 개발과 검증에 집중할 수 있다. |
-
+| GitHub 저장소·PR 연동 | 각 Repository의 PR에 검증 기준을 적용할 수 있다. |
+| 기존 사용 경험 | 짧은 MVP 기간 안에 빠르게 구성하고 문제에 대응할 수 있다. |
+| 별도 CI 서버 불필요 | 소규모 팀이 CI 서버를 추가로 구축하고 관리하지 않아도 된다. |
 
 ---
 
 ### 2. CI Trigger 정책
 
-우리가 중요하게 생각한 것은 첫번째로 안정적인 버전일 때만 최종 배포 (서비스 오류나 실패, 그로 인한 중단이나 신뢰성 저하를 방지), 그러면서 빠른 개발, 배포를 위한 자동화이다.
+현재 각 Repository는 개발용 `feature` 브랜치와 개발 통합용 `dev` 브랜치를 사용한다.
 
-(매번 반복작업이나 수동 작업으로 인한 실수 가능성이나 시간 낭비 줄이기)
+#### 1. feature → dev PR
 
-→ 이에 따른 현재 우리의 Github 브랜치 전략
+PR이 생성되거나 새로운 Commit이 Push되면 테스트와 App Build를 실행한다.
 
-- 각 저장소(Front, Back, AI) 내 개발용 feat 브랜치들
-- 각 저장소(Front, Back, AI) 내 개발 통합 및 배포 후보용 dev 브랜치
-- Cloud 저장소 main 브랜치: 전체 통합 E2E 및 운영 배포 Workflow 관리
-
-→ 실제 운영 버전 조합: Cloud Workflow의 배포 기록으로 관리
-
-
-#### 1. CI 는 정확히 어떤 브랜치에서, 어떤 상황에, 어떤 트리거가 필요한가
-
-
-| Trigger | 실행 내용 | 실패 시 처리 |
+| Repository | 실행 내용 | 실패 시 처리 |
 | --- | --- | --- |
-| 각 저장소 `pull_request: feat → dev` | Lint, 정적 검사, Unit·Integration Test, App Build, App Smoke Test | `dev` 병합 차단 |
-| Backend·AI `push → dev` | Docker Image Build → Container Smoke Test → Image Scan → ECR Push | 테스트 또는 검사 실패 시 ECR Push 및 배포 차단 |
-| Frontend `push → dev` | 정적 Artifact Build → Preview Smoke Test → Artifact 보관 | 테스트 실패 시 Artifact 보관 및 배포 차단 |
-| 결과물 생성 Workflow 성공 | Cloud 저장소에 `repository_dispatch` 이벤트 전송 | Cloud 통합 테스트 실행 안 함 |
-| Cloud `repository_dispatch` | 최신 FE·BE·AI 결과물을 테스트 환경에 배포하고 E2E 실행 | 운영 배포 차단 및 기존 버전 유지 |
-| Cloud `repository_dispatch`에서 E2E 성공 | 검증한 동일 결과물을 운영 환경에 자동 배포 | 실패 시 기존 운영 버전 유지 |
-| `workflow_dispatch` | 특정 배포 필요 시 수동 재실행 | 기존 운영 버전 유지 |
+| Frontend | Lint, 작성된 테스트, App Build | `dev` 병합 차단 |
+| Backend | 작성된 테스트, App Build | `dev` 병합 차단 |
+| AI | 작성된 테스트, App Build | `dev` 병합 차단 |
 
-- PR 전용 Trigger
-  - dev 대상 PR에서만 실행되고, 새 Push가 들어오면 이전 실행을 취소
-  - 모든 브랜치 Push마다 CI를 실행하지 않고, 열린 PR의 최신 Commit만 검증하는 방식
-  - 짧은 MVP 기간 중복 빌드 감소
+- `dev` 대상 PR에서만 실행한다.
+- PR에 새로운 Commit이 Push되면 이전 실행을 취소하고 최신 Commit을 다시 검증한다.
+- 모든 브랜치의 Push마다 실행하지 않아 중복 작업을 줄인다.
 
-#### 2. 테스트
+#### 2. dev 병합 이후
 
-우리 서비스는 안정성을 최우선으로 하기 때문에 CI 과정에서 테스트가 매우 중요하다.
+PR 검증을 통과한 코드가 `dev`에 병합되면 배포에 사용할 결과물을 생성한다.
 
-모든 테스트를 한 번에 실행하면 실패 지점을 파악하기 어렵고 문제 해결이 늦어질 수 있으므로, 브랜치와 배포 단계에 따라 테스트 범위를 작게 나눈다.
-
-| 테스트 | 확인 대상 | 실행 시점 |
+| Repository | 실행 내용 | 실패 시 처리 |
 | --- | --- | --- |
-| Unit Test | 개별 함수와 비즈니스 로직 검증 | `PR → dev` |
-| Integration Test | 애플리케이션과 DB·스토리지 등 일부 구성 요소의 연동 | `PR → dev` |
-| Application Smoke Test | 애플리케이션 Build 결과의 실행 가능 여부 → 기능 검증이 아닌, 실행에 대한 문제 찾기 및 검증 | `PR → dev` |
-| Container Smoke Test | 생성한 Backend·AI Docker Image의 실행 가능 여부 | `push → dev`, ECR Push 전 |
-| Smoke Test | 생성한 Frontend 정적 Artifact의 실행 가능 여부 | `push → dev`, Artifact 보관 전 |
-| E2E Test | Frontend·Backend·AI를 연결한 전체 사용자 흐름 | 결과물 생성 후 Cloud Workflow |
-| 배포 후 Health Check | 운영 환경에서 새 버전이 정상 실행되는지 | 운영 배포 직후 |
+| Frontend | 정적 Artifact 생성 → Build 결과 확인 → Artifact 보관 | Artifact 보관 중단 |
+| Backend | Docker Image Build → 컨테이너 실행 확인 → ECR Push | ECR Push 중단 |
+| AI | Docker Image Build → 컨테이너 실행 확인 → ECR Push | ECR Push 중단 |
+
+필요한 경우 특정 Commit의 Workflow를 다시 실행할 수 있도록 `workflow_dispatch`를 제공한다.
 
 ---
 
-### 3. CI Pipeline
+### 3. 테스트 범위
 
-<img width="856" height="1206" alt="image" src="https://github.com/user-attachments/assets/ba49b60b-0ce0-421a-ad6f-69d3eace9bfa" />
+안정적인 결과물을 만들기 위해 테스트가 필요하지만, MVP 기간 안에 작성하고 유지할 수 있는 범위로 제한한다.
 
+| 구분 | 확인 대상 | 실행 시점 |
+| --- | --- | --- |
+| 작성된 테스트 | 각 팀이 작성한 핵심 로직의 정상 동작 | `feature → dev` PR |
+| App Build | 소스코드가 실행 가능한 결과물로 빌드되는지 확인 | `feature → dev` PR |
+| Frontend Build 결과 확인 | 정적 파일과 `index.html`이 정상적으로 생성됐는지 확인 | `push → dev` |
+| 컨테이너 실행 확인 | Backend·AI 컨테이너가 실행되고 기본 Health Check에 응답하는지 확인 | `push → dev`, ECR Push 전 |
+
+테스트 코드는 각 개발팀이 작성하고, 클라우드팀은 작성된 테스트가 GitHub Actions에서 자동으로 실행되도록 구성한다.
+
+Integration Test는 각 팀이 MVP 기간 안에 작성할 수 있는 핵심 연동 범위부터 적용한다. 전체 서비스 흐름을 확인하는 E2E 테스트와 배포 후 Health Check는 CI가 아닌 CD 문서에서 다룬다.
 
 ---
 
-### 4. 배포 결과물 관리 전략
+### 4. CI Pipeline
 
-E2E에서 검증한 결과물과 실제 운영에 배포하는 결과물이 달라지는 것을 방지하기 위해, `dev` 병합 후 결과물을 한 번만 생성하고 테스트 환경과 운영 환경에서 동일하게 사용한다.
+#### PR 검증
 
-#### 1. Backend, AI Docker Image
+`feature → dev PR → 작성된 테스트 → App Build → 성공 시 dev 병합`
 
-Backend와 AI는 `dev` 병합 후 Docker Image를 생성한다. 생성한 Image로 Container Smoke Test와 Image Scan을 수행하고, 모든 검사를 통과한 경우에만 Amazon ECR에 저장한다.
+#### 결과물 생성
+
+- Frontend  
+  `dev 병합 → 정적 Artifact 생성 → Build 결과 확인 → Artifact 보관`
+
+- Backend  
+  `dev 병합 → Docker Image Build → 컨테이너 실행 확인 → ECR Push`
+
+- AI  
+  `dev 병합 → Docker Image Build → 컨테이너 실행 확인 → ECR Push`
+
+---
+
+### 5. CI 결과물 관리 전략
+
+CI에서 생성한 결과물을 CD 단계에서 다시 빌드하지 않도록 한 번만 생성하고 버전을 식별할 수 있게 관리한다.
+
+#### 1. Backend·AI Docker Image
+
+Backend와 AI는 `dev` 병합 후 Docker Image를 생성한다. 컨테이너 실행 확인에 성공한 경우에만 Amazon ECR에 저장한다.
 
 | 항목 | 정책 |
 | --- | --- |
 | Registry | Amazon ECR |
-| Repository | Backend, AI 각각 분리 - 서비스별 이미지와 배포 이력을 구분 |
-| 생성 시점 | PR 검증을 통과한 코드만 사용하기 위해 `dev` 머지 후 생성 |
-| ECR Push 시점 | Container Smoke Test와 Image Scan 성공 후 |
-| Image Tag | `<full-commit-sha>`: 이미지를 생성한 소스코드를 추적 |
-| 배포 기준 | ECR Image Digest: 테스트한 실제 이미지를 운영에서 쓸 수 있도록 고정 |
-| `latest` | 운영 배포 기준으로 사용하지 않음 |
-| 태그 덮어쓰기 | 기존 Commit SHA 태그 덮어쓰기 금지: 동일 태그가 다른 이미지를 가리키지 않도록 |
-| E2E 이후 | 재빌드하지 않고 동일 Image 사용: 검증 결과와 운영 결과물의 차이 방지 |
-| 이미지 정리 | 사용하지 않는 이미지는 14일 후 삭제: 불필요한 저장 공간 사용을 줄이기 |
-| 롤백 대상 | 현재 운영 이미지와 직전 2회 성공 이미지 보존: 장애 발생 시 복구 |
+| Repository | Backend와 AI 각각 분리 |
+| 생성 시점 | `dev` 병합 후 |
+| ECR Push 시점 | 컨테이너 실행 확인 성공 후 |
+| Image Tag | `<full-commit-sha>` |
+| 결과물 식별 | Commit SHA와 Image Digest |
+| `latest` | 배포 기준으로 사용하지 않음 |
+| 태그 덮어쓰기 | 기존 Commit SHA 태그 덮어쓰기 금지 |
+| 재빌드 | CD 단계에서 다시 빌드하지 않음 |
 
-```text
-소스 추적: backend:<commit-sha>
-실제 배포: backend@sha256:<image-digest>
-```
+- Commit SHA는 어떤 소스코드로 이미지를 생성했는지 확인할 때 사용한다.
+- Image Digest는 실제 이미지 내용을 식별하고, 같은 이미지를 사용했는지 확인할 때 사용한다.
 
-- Commit SHA는 어떤 코드로 이미지를 생성했는지 확인하기 위해 사용한다.
-- Image Digest는 실제 이미지 내용을 식별하는 값으로, 테스트 환경과 운영 환경에 같은 이미지가 배포됐는지 확인하기 위해 사용한다.
+`소스코드 추적: backend:<commit-sha>`
 
-Cloud Workflow는 E2E에 사용할 Image Digest를 고정하고, 테스트에 성공하면 동일한 Digest의 이미지를 운영 환경에 배포한다.
+`실제 이미지 식별: backend@sha256:<image-digest>`
 
-
+이미지 보관 기간, 배포 버전 선택과 롤백 대상은 CD 문서에서 정한다.
 
 #### 2. Frontend 정적 Artifact
 
-Frontend는 `dev` 병합 후 정적 파일을 빌드한다. 생성한 Artifact로 Smoke Test를 수행하고, 테스트를 통과한 경우에만 배포용 Artifact로 보관한다.
+Frontend는 `dev` 병합 후 정적 Artifact를 한 번만 생성한다. Build 결과 확인에 성공한 경우에만 배포 가능한 결과물로 보관한다.
 
 | 항목 | 정책 |
 | --- | --- |
 | 생성 시점 | `dev` 병합 후 |
-| Artifact 보관 시점 | Smoke Test 성공 후 |
-| 식별 기준 | 소스 Commit SHA |
-| 테스트 배포 | Smoke Test를 통과한 정적 Artifact 사용 |
-| 운영 배포 | E2E를 통과한 동일 Artifact 사용 |
-| E2E 이후 | 재빌드하지 않음 |
-| 배포 방식 | CI에서 생성한 Artifact를 Cloudflare에 직접 배포 |
-| 롤백 대상 | 현재 운영 Artifact와 직전 2회 성공 Artifact 보존 |
+| 식별 기준 | Commit SHA |
+| 보관 시점 | Build 결과 확인 성공 후 |
+| 보관 위치 | GitHub Actions Artifact |
+| 재빌드 | CD 단계에서 다시 빌드하지 않음 |
 
-
-
-Cloudflare에서 소스코드를 다시 빌드하면 같은 Commit을 사용하더라도 빌드 환경이나 의존성 차이로 인해 E2E에서 검증한 결과물과 운영 결과물이 달라질 수 있다.
-따라서 GitHub Actions에서 정적 Artifact를 한 번만 생성하고, 테스트 환경에서 E2E를 통과한 동일한 Artifact를 Cloudflare 운영 환경에 배포한다.
-
-
-#### 3. 배포 버전 관리
-
-Cloud Workflow는 실행이 시작되면 각 저장소에서 가장 최근에 정상적으로 생성되고 Smoke Test를 통과한 결과물을 가져오고, 해당 실행에서 사용할 버전을 고정한다.
-
-```text
-Frontend: Commit SHA · Artifact
-Backend: Commit SHA · Image Digest
-AI: Commit SHA · Image Digest
-```
-
-E2E 실행 중 새로운 결과물이 생성되더라도 이미 실행 중인 테스트의 대상은 변경하지 않는다. 새로운 결과물은 다음 Cloud Workflow에서 검증한다.
-
-E2E에 성공하면 테스트에 사용한 동일한 결과물을 운영 환경에 배포하고, 다음 정보를 Workflow 실행 결과에 기록한다.
-
-- Frontend Commit SHA와 Artifact
-- Backend Commit SHA와 Image Digest
-- AI Commit SHA와 Image Digest
-- 배포 시간
-- E2E 결과
-- 운영 배포 결과
-
-이를 통해 현재 운영에 배포된 Front, Back, AI 버전 조합을 확인할 수 있고 문제가 발생하면 이전에 배포에 성공한 Image와 Artifact를 사용하여 직전 정상 버전으로 롤백한다.
+Cloudflare에서 소스코드를 다시 빌드하지 않고, CI에서 생성한 동일 Artifact를 CD 단계에서 사용한다. Artifact 보관 기간과 Cloudflare 배포 방식은 CD 문서에서 정한다.
 
 ---
 
-### 5. 실패 처리 정책
+### 6. 실패 처리 정책
 
-현재 Backend와 AI는 각각 단일 EC2에서 운영한다. 잘못된 이미지가 배포되면 이를 대신할 서버가 없기 때문에 해당 기능이 중단될 수 있다.
+어느 단계에서든 실패하면 이후 작업을 실행하지 않는다.
 
-따라서 ECR에 이미지를 올리기 전에 다음 순서로 검증하고, 하나라도 실패하면 이후 단계는 실행하지 않는다.
+- **테스트 실패**
+  - App Build를 실행하지 않는다.
+  - `dev` 병합을 차단한다.
+  - 테스트나 코드를 수정한 뒤 다시 실행한다.
 
-`Test → Build → Docker Image Build → Container 실행 검증 → ECR Push`
+- **App Build 실패**
+  - `dev` 병합을 차단한다.
+  - 빌드 설정이나 코드를 수정한 뒤 다시 실행한다.
 
-#### 단계별 처리
-
-- **Test 실패**
-    - Build를 실행하지 않는다.
-    - 실패한 테스트를 수정한 뒤 처음부터 다시 실행한다.
-- **Build 실패**
-    - Docker Image를 생성하지 않는다.
-    - 코드나 빌드 설정을 수정한 뒤 테스트부터 다시 실행한다.
 - **Docker Image Build 실패**
-    - 컨테이너 실행 검증과 ECR Push를 실행하지 않는다.
-    - Dockerfile이나 빌드 설정을 수정한 뒤 다시 검증한다.
-- **Container 실행 검증 실패**
-    - 해당 이미지를 ECR에 올리지 않는다.
-    - 컨테이너의 정상 실행과 기본 요청 응답을 확인한 뒤 다시 진행한다.
+  - 컨테이너 실행 확인과 ECR Push를 실행하지 않는다.
+  - Dockerfile이나 빌드 설정을 수정한 뒤 다시 실행한다.
+
+- **컨테이너 실행 확인 실패**
+  - 해당 이미지를 ECR에 올리지 않는다.
+  - 애플리케이션이나 실행 설정을 수정한 뒤 다시 확인한다.
+
+- **Frontend Build 결과 확인 실패**
+  - 해당 Artifact를 배포 가능한 결과물로 보관하지 않는다.
+  - 빌드 설정을 수정한 뒤 다시 확인한다.
 
 #### 실패 확인
 
 - GitHub Actions 실행 결과에 실패한 단계와 로그를 남긴다.
+- PR 검증 실패는 PR 상태에 표시한다.
 - 해당 Repository 담당자가 실패 원인을 확인하고 수정한다.
 
-⇒ 모든 검증을 통과한 이미지만 ECR에 저장하며, 실패한 결과물은 배포 대상으로 사용하지 않는다.
+> 현재 팀이 실제로 작성한 테스트와 빌드·실행 확인을 모두 통과한 결과물만 배포 가능한 버전으로 생성한다.
