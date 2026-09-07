@@ -101,6 +101,8 @@ Integration Test는 각 팀이 MVP 기간 안에 작성할 수 있는 핵심 연
 ---
 
 ### 4. CI Pipeline
+<img width="798" height="578" alt="image" src="https://github.com/user-attachments/assets/098a3ace-832e-49a8-bc0b-63d0d111ffae" />
+
 
 #### PR 검증
 
