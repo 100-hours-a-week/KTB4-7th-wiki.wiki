@@ -10,3 +10,108 @@
 ⇒ 그렇다면, 완전히 자동화하기보다는 실제 배포 전, 사람의 확인이 한번 들어가는 것으로 안정성을 높인다. 이때 모든 과정을 수동으로 확인하고 배포하기 보다, 어느정도 자동화된 워크플로우를 만들어두고, 이를 사람이 직접 실행하도록 하는 방향으로 한다.
 
 또, 그럼에도 불구하고 가능한 중단을 허용하지 않는다.
+
+### 1. CD 적용 방식
+
+#### Continuous Delivery와 Continuous Deployment
+
+| 구분 | Continuous Delivery | Continuous Deployment |
+| --- | --- | --- |
+| 배포 준비 | 자동화 | 자동화 |
+| 운영 배포 시작 | 사람의 승인 또는 실행 | 자동 |
+| 장점 | 운영 반영 전 확인 가능 | 빠른 배포 가능 |
+| 단점 | 사람의 개입 필요 | 문제가 있는 버전도 자동 배포될 수 있음 |
+| 현재 프로젝트 적합성 | **높음** | 낮음 |
+
+#### 결정: Continuous Delivery
+
+현재 서비스에서는 **Continuous Delivery 방식**을 사용한다.
+
+CI에서 배포 가능한 결과물까지 자동으로 생성하지만, 결과물이 생성되었다고 바로 운영 환경에 배포하지는 않는다.
+
+현재 MVP 단계에서는 테스트 범위에 한계가 있기 때문에 CI 검증을 통과한 결과물이라도 운영 배포 전에 한 번 확인할 필요가 있다고 판단했다.
+
+따라서 Cloud Repository에 운영 배포 Workflow를 두고, 클라우드 담당자가 배포할 버전을 확인한 뒤 GitHub Actions의 `workflow_dispatch`로 직접 실행한다.
+
+배포가 시작된 이후에는 다음 과정들은 자동으로 수행된다.
+
+- 배포할 결과물 확인
+- Docker Image Pull 및 컨테이너 실행
+- Health Check
+- 트래픽 전환
+- 실패 시 기존 버전 유지 또는 롤백
+- 배포 결과 기록
+
+즉, 서버에 직접 접속해서 명령어를 실행하는 방식은 줄이고, **배포 시작 여부만 사람이 결정하고 실제 배포 과정은 자동화한다.**
+
+---
+
+### 2. CD Trigger 정책
+
+운영 배포 Workflow는 Cloud Repository에서 관리한다.
+
+#### Trigger
+
+- workflow_dispatch
+
+`push`나 `merge`를 운영 배포 Trigger로 사용하지 않는다.
+
+CI에서 새로운 결과물이 생성되어도 바로 운영에 반영하지 않고, 담당자가 배포할 버전을 확인한 뒤 Workflow를 실행한다.
+
+#### 배포 대상
+
+Workflow 실행 시 사용할 결과물의 버전을 고정한다.
+
+```text
+Frontend
+- Commit SHA
+- Artifact ID
+
+Backend
+- Commit SHA
+- ECR Image Digest
+
+AI
+- Commit SHA
+- ECR Image Digest
+```
+
+#### 배포 기록
+
+CD Workflow 실행 결과에는 다음 정보를 남겨둔다.
+
+- Frontend Commit SHA / Artifact
+- Backend Commit SHA / Image Digest
+- AI Commit SHA / Image Digest
+- 배포 시간
+- Health Check 결과
+- 배포 성공 여부
+- 롤백 여부
+
+이를 통해 현재 운영 중인 Frontend·Backend·AI 버전 조합을 확인하고, 문제가 발생했을 때 이전 정상 버전을 찾아서 롤백할 수 있도록 한다.
+
+---
+
+### 3. 배포 전략
+
+#### 현재 환경
+
+Backend와 AI는 각각 한 대의 EC2에서 Docker Compose로 실행한다.
+
+단순히 docker compose down, docker compose up -d 로 기존 컨테이너를 종료한 뒤 새 버전을 실행하면,
+새 컨테이너가 준비되는 동안 서비스가 중단될 수 있다.
+
+또한 새 버전 실행에 실패하면 기존 버전을 다시 실행할 때까지 장애가 이어질 수 있다.
+
+현재 서비스는 초기 사용자 규모가 작더라도 서비스 중단이 신뢰에 직접적인 영향을 줄 수 있기 때문에, **새 버전이 정상적으로 실행되는 것을 확인한 뒤 기존 버전과 교체하는 방식이 필요하다.**
+
+#### 배포 방식 비교
+
+| 방식 | 특징 | 현재 환경에서의 판단 |
+| --- | --- | --- |
+| Recreate | 기존 버전을 종료한 뒤 새 버전 실행 | 배포 중 서비스 중단 발생 |
+| Rolling Update | 여러 인스턴스를 순차적으로 교체 | 단일 EC2 환경에서는 적용 이점이 적음 |
+| Canary | 일부 사용자만 새 버전으로 전달 | 현재 사용자 규모에 비해 구성이 복잡함 |
+| Blue-Green | 기존 버전을 유지한 채 새 버전을 실행하고 확인 후 전환 | **현재 구조에 적합** |
+
+#### 결정: ??
