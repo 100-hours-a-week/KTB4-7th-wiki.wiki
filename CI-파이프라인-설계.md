@@ -121,7 +121,8 @@
 
 ### 3. CI Pipeline
 
-// 이미지 추가 필요
+<img width="856" height="1206" alt="image" src="https://github.com/user-attachments/assets/ba49b60b-0ce0-421a-ad6f-69d3eace9bfa" />
+
 
 ---
 
