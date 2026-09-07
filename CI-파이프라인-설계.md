@@ -222,26 +222,30 @@ E2E에 성공하면 테스트에 사용한 동일한 결과물을 운영 환경�
 
 ### 5. 실패 처리 정책
 
-각 단계의 필수 검증에 실패하면 다음 단계로 진행하지 않는다.
+현재 Backend와 AI는 각각 단일 EC2에서 운영한다. 잘못된 이미지가 배포되면 이를 대신할 서버가 없기 때문에 해당 기능이 중단될 수 있다.
 
-| 실패 시점 | 처리 |
-| --- | --- |
-| PR Lint·Type/Static Check 실패 | `dev` 병합 차단 |
-| Unit·Integration Test 실패 | `dev` 병합 차단 |
-| App Build·Application Smoke Test 실패 | `dev` 병합 차단 |
-| Docker Image Build 실패 | Container Smoke Test와 ECR Push 실행 안 함 |
-| Container Smoke Test 실패 | ECR Push 및 Cloud 통합 Workflow 실행 안 함 |
-| Image Scan 실패 | ECR Push 및 Cloud 통합 Workflow 실행 안 함 |
-| Frontend Artifact Build 실패 | Preview Smoke Test와 Artifact 보관 실행 안 함 |
-| Preview Smoke Test 실패 | Artifact 보관 및 Cloud 통합 Workflow 실행 안 함 |
-| 테스트 환경 배포 실패 | E2E 및 운영 배포 실행 안 함 |
-| E2E 실패 | 운영 배포 차단 및 기존 운영 버전 유지 |
-| 운영 배포 실패 | 기존 운영 버전 유지 또는 직전 성공 버전으로 롤백 |
-| 배포 후 Health Check 실패 | 신규 버전을 정상 배포로 기록하지 않고 직전 성공 버전으로 롤백 |
+따라서 ECR에 이미지를 올리기 전에 다음 순서로 검증하고, 하나라도 실패하면 이후 단계는 실행하지 않는다.
 
-- 실패한 Workflow의 단계, 로그, Commit SHA를 기록하여 원인을 확인할 수 있도록 한다.
-- 필수 테스트에 실패한 코드는 테스트를 제거하거나 건너뛰어 병합하지 않는다.
-- 외부 서비스 장애와 애플리케이션 오류를 구분하여 기록한다.
-- 실패한 E2E나 배포는 `workflow_dispatch`를 통해 같은 버전으로 다시 실행할 수 있다.
-- 새로운 배포가 실패해도 현재 운영 중인 정상 버전은 유지한다.
-- 롤백 시 이미 검증된 이전 Image와 Artifact를 사용하며 새로 빌드하지 않는다.
+`Test → Build → Docker Image Build → Container 실행 검증 → ECR Push`
+
+#### 단계별 처리
+
+- **Test 실패**
+    - Build를 실행하지 않는다.
+    - 실패한 테스트를 수정한 뒤 처음부터 다시 실행한다.
+- **Build 실패**
+    - Docker Image를 생성하지 않는다.
+    - 코드나 빌드 설정을 수정한 뒤 테스트부터 다시 실행한다.
+- **Docker Image Build 실패**
+    - 컨테이너 실행 검증과 ECR Push를 실행하지 않는다.
+    - Dockerfile이나 빌드 설정을 수정한 뒤 다시 검증한다.
+- **Container 실행 검증 실패**
+    - 해당 이미지를 ECR에 올리지 않는다.
+    - 컨테이너의 정상 실행과 기본 요청 응답을 확인한 뒤 다시 진행한다.
+
+#### 실패 확인
+
+- GitHub Actions 실행 결과에 실패한 단계와 로그를 남긴다.
+- 해당 Repository 담당자가 실패 원인을 확인하고 수정한다.
+
+⇒ 모든 검증을 통과한 이미지만 ECR에 저장하며, 실패한 결과물은 배포 대상으로 사용하지 않는다.
