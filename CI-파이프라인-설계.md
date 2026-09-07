@@ -161,7 +161,7 @@ Backend와 AI는 `dev` 병합 후 Docker Image를 생성한다. 생성한 Image�
 
 Cloud Workflow는 E2E에 사용할 Image Digest를 고정하고, 테스트에 성공하면 동일한 Digest의 이미지를 운영 환경에 배포한다.
 
----
+
 
 #### 2. Frontend 정적 Artifact
 
