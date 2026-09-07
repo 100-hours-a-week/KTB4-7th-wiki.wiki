@@ -61,9 +61,9 @@ Frontend, Backend, AI가 각각 별도의 Repository에서 개발되며, 2주 �
 
 | Repository | 실행 내용 | 실패 시 처리 |
 | --- | --- | --- |
-| Frontend | Lint, 작성된 테스트, App Build | `dev` 병합 차단 |
-| Backend | 작성된 테스트, App Build | `dev` 병합 차단 |
-| AI | 작성된 테스트, App Build | `dev` 병합 차단 |
+| Frontend | 현재 작성된 테스트의 대상과 정적 빌드 확인 범위 | `dev` 병합 차단 |
+| Backend | 파일 입력 검증 등 이번 MVP에서 검사할 핵심 로직 | `dev` 병합 차단 |
+| AI | 고정 샘플의 전처리 결과나 매출 집계값 등 검사할 핵심 로직 | `dev` 병합 차단 |
 
 - `dev` 대상 PR에서만 실행한다.
 - PR 브랜치에 새로운 Commit이 Push되면 최신 Commit을 다시 검증하고, 이때 이미 진행 중이던 이전 실행은 취소한다.
