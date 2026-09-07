@@ -57,7 +57,7 @@ Frontend, Backend, AI가 각각 별도의 Repository에서 개발되며, 2주 �
 
 #### 1. feature → dev PR
 
-PR이 생성되거나 새로운 Commit이 Push되면 테스트와 App Build를 실행한다.
+`dev` 브랜치를 대상으로 PR이 생성되거나, 해당 PR의 브랜치에 새로운 Commit이 추가되면 테스트와 App Build를 실행한다.
 
 | Repository | 실행 내용 | 실패 시 처리 |
 | --- | --- | --- |
@@ -66,8 +66,8 @@ PR이 생성되거나 새로운 Commit이 Push되면 테스트와 App Build를 �
 | AI | 작성된 테스트, App Build | `dev` 병합 차단 |
 
 - `dev` 대상 PR에서만 실행한다.
-- PR에 새로운 Commit이 Push되면 이전 실행을 취소하고 최신 Commit을 다시 검증한다.
-- 모든 브랜치의 Push마다 실행하지 않아 중복 작업을 줄인다.
+- PR 브랜치에 새로운 Commit이 Push되면 최신 Commit을 다시 검증하고, 이때 이미 진행 중이던 이전 실행은 취소한다.
+- PR이 없는 브랜치의 Push에는 실행하지 않아 중복 작업을 줄인다.
 
 #### 2. dev 병합 이후
 
