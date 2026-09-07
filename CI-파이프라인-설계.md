@@ -10,7 +10,8 @@ Frontend, Backend, AI가 각각 별도의 Repository에서 개발되며, 2주 �
 
 다만 짧은 MVP 개발 기간과 팀의 테스트 코드 작성 범위를 고려해 모든 종류의 테스트를 CI에 포함하지는 않는다. 각 팀이 실제로 작성하고 유지할 수 있는 테스트와 빌드·실행 확인을 우선 자동화한다.
 
-> CI의 범위는 코드 검증부터 배포 가능한 결과물 생성까지로 한정한다. 테스트 환경 구성, E2E 테스트, 운영 배포와 실패 시 복구는 CD 문서에서 별도로 다룬다.
+> PR에서는 핵심 테스트와 App Build를 통해 코드의 병합 가능 여부를 확인한다. dev 병합 후에는 Docker 이미지를 생성하고, 컨테이너 기동 확인에 성공한 이미지만 ECR에 저장한다.
+CI의 완료 기준은 검사를 통과한 배포 후보의 생성·보관까지다. 
 
 **현재 구조 및 CI 결과물**
 
@@ -80,7 +81,7 @@ PR 검증을 통과한 코드가 `dev`에 병합되면 배포에 사용할 결�
 | Backend | Docker Image Build → 컨테이너 실행 확인 → ECR Push | ECR Push 중단 |
 | AI | Docker Image Build → 컨테이너 실행 확인 → ECR Push | ECR Push 중단 |
 
-필요한 경우 특정 Commit의 Workflow를 다시 실행할 수 있도록 `workflow_dispatch`를 제공한다.
+일시적인 실행 환경 오류는 GitHub Actions의 Re-run 기능으로 같은 커밋을 다시 검사한다. 코드나 빌드 설정에 문제가 있다면 수정 커밋을 PR로 반영한 뒤 다시 검사한다.
 
 ---
 
@@ -95,14 +96,12 @@ PR 검증을 통과한 코드가 `dev`에 병합되면 배포에 사용할 결�
 | Frontend Build 결과 확인 | 정적 파일과 `index.html`이 정상적으로 생성됐는지 확인 | `push → dev` |
 | 컨테이너 실행 확인 | Backend·AI 컨테이너가 실행되고 기본 Health Check에 응답하는지 확인 | `push → dev`, ECR Push 전 |
 
-테스트 코드는 각 개발팀이 작성하고, 클라우드팀은 작성된 테스트가 GitHub Actions에서 자동으로 실행되도록 구성한다.
-
 ---
 
 ### 4. CI Pipeline
 <img width="798" height="578" alt="image" src="https://github.com/user-attachments/assets/098a3ace-832e-49a8-bc0b-63d0d111ffae" />
 
-
+> Docker Build와 실행 확인에 실패하면 ECR Push를 수행하지 않는다. ECR 저장과 Digest 기록까지 완료해야 결과물 발행 성공으로 처리한다.
 ---
 
 ### 5. CI 결과물 관리 전략
@@ -125,14 +124,15 @@ Backend와 AI는 `dev` 병합 후 Docker Image를 생성한다. 컨테이너 실
 | 태그 덮어쓰기 | 기존 Commit SHA 태그 덮어쓰기 금지 |
 | 재빌드 | CD 단계에서 다시 빌드하지 않음 |
 
+- 실행 언어와 의존성 버전을 고정하고, 베이스 이미지 버전을 관리하며, 운영 EC2와 호환되는 CPU 아키텍처로 빌드한다. 
+- 베이스 이미지나 의존성을 변경할 때는 변경 내용을 저장소에 반영해 다시 검증한다.
 - Commit SHA는 어떤 소스코드로 이미지를 생성했는지 확인할 때 사용한다.
 - Image Digest는 실제 이미지 내용을 식별하고, 같은 이미지를 사용했는지 확인할 때 사용한다.
+- CD에는 소스 SHA와 ECR 이미지 주소·Digest를 전달한다.
 
 `소스코드 추적: backend:<commit-sha>`
 
 `실제 이미지 식별: backend@sha256:<image-digest>`
-
-이미지 보관 기간, 배포 버전 선택과 롤백 대상은 CD 문서에서 정한다.
 
 #### 2. Frontend 정적 Artifact
 
