@@ -152,14 +152,14 @@ Cloud Workflow는 E2E에 사용할 Image Digest를 고정하고, 테스트에 �
 
 #### 2. Frontend 정적 Artifact
 
-Frontend는 `dev` 병합 후 정적 파일을 빌드한다. 생성한 Artifact로 Preview Smoke Test를 수행하고, 테스트를 통과한 경우에만 배포용 Artifact로 보관한다.
+Frontend는 `dev` 병합 후 정적 파일을 빌드한다. 생성한 Artifact로 Smoke Test를 수행하고, 테스트를 통과한 경우에만 배포용 Artifact로 보관한다.
 
 | 항목 | 정책 |
 | --- | --- |
 | 생성 시점 | `dev` 병합 후 |
-| Artifact 보관 시점 | Preview Smoke Test 성공 후 |
+| Artifact 보관 시점 | Smoke Test 성공 후 |
 | 식별 기준 | 소스 Commit SHA |
-| 테스트 배포 | Preview Smoke Test를 통과한 정적 Artifact 사용 |
+| 테스트 배포 | Smoke Test를 통과한 정적 Artifact 사용 |
 | 운영 배포 | E2E를 통과한 동일 Artifact 사용 |
 | E2E 이후 | 재빌드하지 않음 |
 | 배포 방식 | CI에서 생성한 Artifact를 Cloudflare에 직접 배포 |
