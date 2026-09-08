@@ -188,7 +188,7 @@ MySQL 버전이 8.x라면 A가 불가하므로 **C(FULLTEXT)로 시작하고
 
 **MVP에서는 제외한다.**
 
-- 리뷰 텍스트만으로도 "긍정/부정 비율 + 핵심 불만"이라는 화면 요구를 충족한다
+- 리뷰 텍스트만으로도 "긍정/중립/부정 비율 + 핵심 불만"이라는 화면 요구를 충족한다
 - 이미지 임베딩은 모델·저장소·CDN이 추가로 필요해 인프라 부담이 크다
 - 사진 리뷰의 비중과 정보량이 아직 확인되지 않았다
 
@@ -210,7 +210,7 @@ def build_context(question, store_id):
     if is_review_related(question):
         ctx["review_summary"] = get_review_summary(store_id)
         ctx["related_reviews"] = vector_search(
-            embed(question), store_id, top_k=5)
+            embed(question), store_id, top_k=3)
 
     return ctx
 ```
@@ -223,7 +223,7 @@ def build_context(question, store_id):
 ```json
 {
   "metrics": { "netSales": 40720530, "vsPrevPeriod": 0.142 },
-  "reviewSummary": { "positive": 0.72, "negative": 0.28,
+  "reviewSummary": { "positive": 0.62, "neutral": 0.10, "negative": 0.28,
                      "topComplaints": ["대기 시간", "좌석 부족"] },
   "relatedReviews": [
     { "date": "2026-05-12", "rating": 2, "content": "주문하고 15분 기다렸어요" }
@@ -231,7 +231,7 @@ def build_context(question, store_id):
 }
 ```
 
-**리뷰 원문은 최대 5건으로 제한한다.** 전체를 주입하면
+**리뷰 원문은 최대 3건으로 제한한다.** 전체를 주입하면
 입력 토큰이 폭증하고 TTFT가 악화된다
 ([[모델 추론 성능 최적화]] 3.7절의 배치화 원칙과 동일).
 
@@ -247,8 +247,8 @@ def build_context(question, store_id):
 
 **검증 계획**
 
-- 리뷰 관련 질문 세트를 만들어, 검색 결과 상위 5건이 질문과 실제로
-  관련 있는지 사람이 판정 (precision@5)
+- 리뷰 관련 질문 세트를 만들어, 검색 결과 상위 3건이 질문과 실제로
+  관련 있는지 사람이 판정 (precision@3)
 - 벡터 검색 응답 시간 측정 — 툴 목표치 50ms 이내 충족 여부
 - 임베딩 유무 비교: FULLTEXT 키워드 검색 대비 의역 질의에서
   얼마나 나은지 (예: "커피가 써요" 질의로 "원두가 진해요" 리뷰를 찾는가)
