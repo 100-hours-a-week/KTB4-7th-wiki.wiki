@@ -69,7 +69,7 @@
   ],
   "monthlyTotal": {
     "predictedAmount": 37200000, # 월간 예상 매출
-    "vsPrevMonth": -0.05         # 전원 대비 증감 비율
+    "vsPrevMonth": -0.05         # 전원 대비 증감율
   },
   "dowAverage": [
     { "dow": "MON", "predictedAmount": 1070000 },  # 요일 평균
