@@ -23,7 +23,7 @@
 챗봇이 답변 중 필요한 지표를 직접 조회하는 6개 툴. BE 분석 모듈의 사전 집계 테이블을 조회하며, 매출분석(CO) 화면과 계산 로직을 공유한다.
 
 | 엔드포인트 | 메서드 | 기능 | 버전 |
-|---|---|---| 버전 |
+|---|---|---|---| 
 | `/internal/v1/sales/summary` | GET | 기간 매출 요약·전기 대비 증감 | v1 |
 | `/internal/v1/sales/categories` | GET | 카테고리·상품별 기여도 | v1 |
 | `/internal/v1/sales/hourly-profile` | GET | 요일 × 시간 매출 분포 | v1 |
