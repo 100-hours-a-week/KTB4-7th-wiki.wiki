@@ -22,29 +22,31 @@
 
 챗봇이 답변 중 필요한 지표를 직접 조회하는 6개 툴. BE 분석 모듈의 사전 집계 테이블을 조회하며, 매출분석(CO) 화면과 계산 로직을 공유한다.
 
-| 엔드포인트 | 메서드 | 기능 | 버전 |
-|---|---|---|---| 
-| `/internal/v1/sales/summary` | GET | 기간 매출 요약·전기 대비 증감 | v1 |
-| `/internal/v1/sales/categories` | GET | 카테고리·상품별 기여도 | v1 |
-| `/internal/v1/sales/hourly-profile` | GET | 요일 × 시간 매출 분포 | v1 |
-| `/internal/v1/forecast` | GET | 저장된 일별 예측 조회 | v1 |
-| `/internal/v1/profit` | GET | 고정비 반영 순이익 | v2 |
-| `/internal/v1/reviews/summary` | GET | 저장된 리뷰 감성 요약 | v3 |
+| 엔드포인트 | 메서드 | 기능 |
+|---|---|---|
+| `/internal/v1/sales/summary` | GET | 기간 매출 요약·전기 대비 증감 |
+| `/internal/v1/sales/categories` | GET | 카테고리·상품별 기여도 |
+| `/internal/v1/sales/hourly-profile` | GET | 요일 × 시간 매출 분포 |
+| `/internal/v1/forecast` | GET | 저장된 일별 예측 조회 |
+| `/internal/v1/profit` | GET | 고정비 반영 순이익 |
+| `/internal/v1/reviews/summary` | GET | 저장된 리뷰 감성 요약 |
 
 ---
 
 ## 2. API의 입력(JSON)과 출력 형식
 
-###  (1) 매출 예측 배치 — `POST /internal/ai/forecast/batch`
+### 📌 (1) 매출 예측 배치 — `POST /internal/ai/forecast/batch`
 
-* **입력**
+📥 **입력**
 ```json
 {
   "storeId": 1024,
   "uploadId": 583,
   "targetMonth": "2026-08",
-  "salesRecords": [
-    { "orderDatetime": "2026-08-01T12:03:00+09:00", "menuName": "아메리카노", "quantity": 2, "amount": 9000 }
+  "history": [
+    { "date": "2026-05-01", "amount": 1216650 },
+    { "date": "2026-05-02", "amount": 1043870 },
+    { "date": "2026-07-31", "amount": 1147101 }
   ]
 }
 ```
@@ -53,22 +55,54 @@
 |---|---|---|---|
 | storeId | int | O | 매장 ID |
 | uploadId | int | O | 이번 업로드 건 ID |
-| targetMonth | string | O | 예측 대상 월 (YYYY-MM) |
-| salesRecords | array | O | 전처리·정형화가 끝난 월간 거래 데이터 |
+| targetMonth | string | O | 예측 대상 월 (history 이후의 달) |
+| history | array | O | 누적 전체 일별 매출 시계열 |
 
-* **출력 (200)**
+📤 **출력 (200)**
 ```json
 {
   "status": "SUCCESS",
+  "targetMonth": "2026-08",
   "predictions": [
     { "date": "2026-08-01", "predictedAmount": 380000 },
     { "date": "2026-08-02", "predictedAmount": 405000 }
   ],
+  "monthlyTotal": {
+    "predictedAmount": 37200000, # 월간 예상 매출
+    "vsPrevMonth": -0.05         # 전원 대비 증감 비율
+  },
+  "dowAverage": [
+    { "dow": "MON", "predictedAmount": 1070000 },  # 요일 평균
+    { "dow": "TUE", "predictedAmount": 1010000 },
+    { "dow": "SAT", "predictedAmount": 1910000 }
+  ],
   "modelVersion": "ridge_v1"
 }
 ```
+월 합계·요일별 평균은 일별보다 신뢰도가 높고 솔루션 카드에 그대로 쓰이므로 응답에 함께 담는다.
+- `monthlyTotal` → "8월 예상 매출 3,720만원, 전월 대비 -5%" (점주 최대 관심 지표)
+- `dowAverage` → "화요일이 가장 낮음" → 요일 타겟 프로모션 카드
 
-* **에러 응답**
+
+### 매출 데이터 부족 시
+
+| history 길간 | 동작 |
+|---|---|
+| 3개월 이상 | 정상 예측 |
+| 3개월 미만 | 예측 불가, `status: INSUFFICIENT_HISTORY` + `daily: []` |
+
+
+```json
+{
+  "status": "INSUFFICIENT_HISTORY",
+  "targetMonth": "2026-08",
+  "requiredMonths": 3,
+  "providedMonths": 1,
+  "predictions": []
+}
+```
+
+⚠️ **에러 응답**
 
 | 상태코드 | 상황 |
 |---|---|
@@ -78,21 +112,34 @@
 
 ---
 
-### (2) 솔루션 생성 — `POST /internal/ai/solutions/generate`
+### 📌 (2) 솔루션 생성 — `POST /internal/ai/solutions/generate`
 
 원본 거래 데이터가 아니라 BE가 미리 계산한 지표만 전달한다(환각 방지, 입력 토큰 절감).
 
-* **입력**
+📥 **입력**
 ```json
 {
   "storeId": 1024,
+  "salesAnalysisId": 771,
   "targetDate": "2026-08-31",
   "triggerType": "UPLOAD",
+
+  "context": {
+    "dayOfWeek": "MON",
+    "isWeekend": false,
+    "dataBasisPeriod": "2026-07"
+  },
+
   "metrics": {
     "salesSummary": { "netSales": 11836000, "vsPrevPeriod": -0.12 },
     "predictedSalesToday": 410000,
-    "hourlyProfile": [ { "hour": 14, "amount": 30000 } ],
-    "categoryBreakdown": [ { "name": "커피", "share": 0.62 } ]
+    "hourlyProfile": [
+      { "dayType": "WEEKDAY", "hour": 14, "amount": 30000 },
+      { "dayType": "WEEKEND", "hour": 14, "amount": 92000 }
+    ],   
+    "categoryBreakdown": [
+      { "name": "커피", "share": 0.62, "vsPrevPeriod": -0.12 }
+    ]
   }
 }
 ```
@@ -100,11 +147,13 @@
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | storeId | int | O | 매장 ID |
+| salesAnalysisId | int | O | 매출 분석 ID |
 | targetDate | string | O | 솔루션 생성 대상 날짜 (YYYY-MM-DD) |
 | triggerType | string | O | `UPLOAD`(업로드 직후 1회) / `SCHEDULED`(매일 00:00) |
+| context | object | O | 오늘 맥락 |
 | metrics | object | O | BE 분석 모듈이 계산한 지표 묶음 (매출요약·오늘 예측 매출·시간대·카테고리 등) |
 
-* **출력 (200)**
+📤 **출력 (200)**
 ```json
 {
   "status": "SUCCESS",
@@ -113,17 +162,17 @@
     {
       "rank": 1,
       "title": "평일 14~17시 프로모션 진행",
-      "evidence": { "metric": "hourly_contribution", "period": "14-17", "value": 30000 },
+      "evidence": { "metric": "hourly_contribution", "dayType": "WEEKDAY", "period": "14-17", "value": 30000 }
       "detailContent": "오후 비피크 시간대 방문 유도를 위해..."
     }
   ],
   "aiInsight": "이번 달 매출은 지난달 대비 12% 감소했습니다.",
-  "modelVersion": "claude-x",
+  "modelVersion": "claude-sonnet-4-5",
   "promptVersion": "v3"
 }
 ```
 
-* **에러 응답**
+⚠️ **에러 응답**
 
 | 상태코드 | 상황 |
 |---|---|
@@ -133,9 +182,9 @@
 
 ---
 
-### (3) 챗봇 답변 — `POST /internal/ai/chat/messages`
+### 📌 (3) 챗봇 답변 — `POST /internal/ai/chat/messages`
 
-* **입력**
+📥 **입력**
 ```json
 {
   "userId": 1,
@@ -153,14 +202,14 @@
 | history | array | X | 최근 대화 이력 (세션 개념 없음, 사용자당 이력 하나) |
 | context | string | O | 오늘의 솔루션 상세보기 내용 |
 
-* **출력 (200, SSE 스트리밍 · 청크 단위)**
+📤 **출력 (200, SSE 스트리밍 · 청크 단위)**
 ```json
 { "answerChunk": "오늘 솔루션 상세보기 기준으로는...", "evidence": { "metric": "sales_summary", "period": "2026-08", "value": -0.12 } }
 ```
 
 컨텍스트만으로 부족하면 LangGraph 기반 단일 에이전트가 위 1장의 AI → BE 툴 6종을 직접 호출해 지표를 조회한 뒤 답변한다.
 
-* **에러 응답**
+⚠️ **에러 응답**
 
 | 상태코드 | 상황 |
 |---|---|
@@ -170,22 +219,22 @@
 | 500 | 답변 생성 실패 |
 
 ---
-### (4) 메뉴 사진 인식 — `POST /internal/ai/menu-recognition` (v2) 
+### 📌 (4) 메뉴 사진 인식 — `POST /internal/ai/menu-recognition` (v2) 
 
-* **입력**: `storeId`(필수), `image`(필수, 메뉴판 이미지)
+📥 **입력**: `storeId`(필수), `image`(필수, 메뉴판 이미지)
 
-* **출력**: `detectedItems` 배열 (이름 / 가격 / 신뢰도)
+📤 **출력**: `detectedItems` 배열 (이름 / 가격 / 신뢰도)
 
-* **에러**: 400(지원하지 않는 형식), 422(인식 실패)
+⚠️ **에러**: 400(지원하지 않는 형식), 422(인식 실패)
 
 
-### (5) 리뷰 요약 배치 — `POST /internal/ai/reviews/summarize` (v3)
+### 📌 (5) 리뷰 요약 배치 — `POST /internal/ai/reviews/summarize` (v3)
 
-* **입력**: `storeId`(필수), `reviews`(필수, 크롤링된 리뷰 원문 배열)
+📥 **입력**: `storeId`(필수), `reviews`(필수, 크롤링된 리뷰 원문 배열)
 
-* **출력**: `sentimentSummary`, `keyPhrases`
+📤 **출력**: `sentimentSummary`, `keyPhrases`
 
-* **에러**: 422(분석할 리뷰 없음)
+⚠️ **에러**: 422(분석할 리뷰 없음)
 
 리뷰 수집 시점에 1회만 호출해 요약을 저장하고, 챗봇·솔루션 생성은 저장된 요약만 참조한다(요청마다 원문을 주입하면 입력 토큰이 폭증하므로 배치화).
 
@@ -237,7 +286,7 @@ sequenceDiagram
 
 ## 4. API 호출 예시와 응답
 <details>
-<summary><strong> 예시1. 매출 예측 배치</strong></summary>
+<summary><strong>✅ 예시1. 매출 예측 배치</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/forecast/batch \
@@ -247,20 +296,27 @@ curl -X POST https://ai-internal.internal/internal/ai/forecast/batch \
     "storeId": 1024,
     "uploadId": 583,
     "targetMonth": "2026-08",
-    "salesRecords": [ { "orderDatetime": "2026-08-01T12:03:00+09:00", "menuName": "아메리카노", "quantity": 2, "amount": 9000 } ]
+    "history": [
+      { "date": "2026-05-01", "amount": 1216650 },
+      { "date": "2026-07-31", "amount": 1147101 }
+    ]
   }'
 ```
+
 ```json
 {
   "status": "SUCCESS",
-  "predictions": [ { "date": "2026-08-01", "predictedAmount": 380000 } ],
+  "targetMonth": "2026-08",
+  "predictions": [ { "date": "2026-08-01", "predictedAmount": 1180000 } ],
+  "monthlyTotal": { "predictedAmount": 37200000, "vsPrevMonth": -0.05 },
+  "dowAverage": [ { "dow": "MON", "predictedAmount": 1070000 } ],
   "modelVersion": "ridge_v1"
 }
 ```
 </details>
 
 <details>
-<summary><strong> 예시2. 솔루션 생성</strong></summary>
+<summary><strong>✅ 예시2. 솔루션 생성</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/solutions/generate \
@@ -268,22 +324,42 @@ curl -X POST https://ai-internal.internal/internal/ai/solutions/generate \
   -H "Content-Type: application/json" \
   -d '{
     "storeId": 1024,
+    "salesAnalysisId": 771,
     "targetDate": "2026-08-31",
     "triggerType": "SCHEDULED",
-    "metrics": { "salesSummary": { "netSales": 11836000, "vsPrevPeriod": -0.12 }, "predictedSalesToday": 410000 }
+    "context": {
+      "dayOfWeek": "MON",
+      "isWeekend": false,
+      "dataBasisPeriod": "2026-07"
+    },
+    "metrics": {
+      "salesSummary": { "netSales": 11836000, "vsPrevPeriod": -0.12 },
+      "predictedSalesToday": 410000,
+      "hourlyProfile": [ { "dayType": "WEEKDAY", "hour": 14, "amount": 30000 } ],
+      "categoryBreakdown": [ { "name": "커피", "share": 0.62, "vsPrevPeriod": -0.12 } ]
+    }
   }'
 ```
 ```json
 {
   "status": "SUCCESS",
   "targetDate": "2026-08-31",
-  "solutionCards": [ { "rank": 1, "title": "평일 14~17시 프로모션 진행", "evidence": { "metric": "hourly_contribution", "period": "14-17", "value": 30000 }, "detailContent": "..." } ],
-  "aiInsight": "이번 달 매출은 지난달 대비 12% 감소했습니다."
+  "solutionCards": [
+    {
+      "rank": 1,
+      "title": "평일 14~17시 프로모션 진행",
+      "evidence": { "metric": "hourly_contribution", "dayType": "WEEKDAY", "period": "14-17", "value": 30000 },
+      "detailContent": "오후 비피크 시간대 방문 유도를 위해..."
+    }
+  ],
+  "aiInsight": "이번 달 매출은 지난달 대비 12% 감소했습니다.",
+  "modelVersion": "claude-sonnet-4-5",
+  "promptVersion": "v3"
 }
 ```
 </details>
 <details>
-<summary><strong> 예시3. 챗봇 답변</strong></summary>
+<summary><strong>✅ 예시3. 챗봇 답변</strong></summary>
 
 ```bash
 curl -X POST https://ai-internal.internal/internal/ai/chat/messages \
@@ -296,7 +372,7 @@ curl -X POST https://ai-internal.internal/internal/ai/chat/messages \
     "context": "오늘 생성된 솔루션 상세보기 전체 내용"
   }'
 ```
-```
+```json
 data: {"answerChunk":"오늘 솔루션은 오후 14~17시 매출이","evidence":null}
 data: {"answerChunk":" 다른 시간대보다 낮아서 나온 거예요.","evidence":{"metric":"hourly_contribution","period":"14-17","value":30000}}
 data: [DONE]
