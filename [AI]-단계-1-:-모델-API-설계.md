@@ -437,7 +437,7 @@ Backend → AI Server 호출은 내부 서비스 간 통신으로 한정한다.
 | `answerChunk` | string | 토큰 단위 답변 조각 |
 | `evidence` | object 또는 `null` | 해당 조각의 근거 지표(있을 때만) |
 
-```json
+```
 data: {"answerChunk":"오늘 솔루션은 오후 14~17시 매출이","evidence":null}
 data: {"answerChunk":" 다른 시간대보다 낮아서 나온 거예요.","evidence":{"metric":"hourly_contribution","period":"14-17","value":30000}}
 data: [DONE]
