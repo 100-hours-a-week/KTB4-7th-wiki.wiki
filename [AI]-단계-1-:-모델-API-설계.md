@@ -338,7 +338,7 @@ Backend → AI Server 호출은 내부 서비스 간 통신으로 한정한다.
   "context": {
     "dayOfWeek": "MON",
     "isWeekend": false,
-    "isHoliday": false, # v2
+    "isHoliday": false,
     "dataBasisPeriod": "2026-08-30"
   },
 
