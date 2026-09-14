@@ -40,7 +40,7 @@ flowchart TB
     GW --> ING & ANL
     GW -->|SSE| CHAT
     ING -->|"파서 어댑터<br/>Toss / OKPOS"| RAW
-    RAW -->|"ETL · 이중 날짜 기준"| AGG
+    RAW -->|"ETL · calendar_date 기준"| AGG
     ANL --> AGG
     SCH --> ANL
     ANL <-->|"forecast/batch<br/>업로드 시 1회"| PRED
