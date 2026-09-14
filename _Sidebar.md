@@ -16,3 +16,13 @@
 - [[스프린트 백로그|Sprint‐Backlog]]
 
 </details>
+
+## 프로젝트 설계
+
+### FE
+
+### BE
+
+### AI
+
+### Cloud
