@@ -7,7 +7,7 @@
 |---|---|
 | CSP | AWS |
 | Frontend | Cloudflare Workers Static Assets (Free), CSR |
-| Backend | EC2 1대. Nginx가 호스트에 설치되어 TLS 종료(443/80) 담당, Spring Boot는 단일 Docker 컨테이너(127.0.0.1:8080)로 실행. **ALB 미사용** |
+| Backend | EC2 1대. Nginx와 Spring Boot를 Docker Compose로 함께 실행. Nginx가 TLS 종료(443/80) 및 Reverse Proxy를 담당하고, Spring Boot는 Docker 내부 네트워크에서만 통신. ALB 미사용  |
 | AI 서버 | EC2 1대, Backend와 분리. Backend 보안그룹에서만 인바운드 허용 |
 | DB | RDS MySQL 1개 인스턴스, 스키마로 Backend/AI 논리 분리, 커넥션 풀 분리 |
 | 원본 파일 저장 | 비공개 S3 버킷 |
