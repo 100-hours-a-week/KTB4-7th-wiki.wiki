@@ -101,7 +101,7 @@ def forecast_batch(daily_sales, target_month):
     # ⑤ 예측 — 단일 forward, recursive 아님
     pred = model.predict(encode(future[FEATS]))
 
-    return [{"date": d, "predictedAmount": int(p)}
+    return [{"date": d, "predictedAmount": int(p), "isHoliday": bool(ih),}
             for d, p in zip(future.date, pred)]
 ```
 
