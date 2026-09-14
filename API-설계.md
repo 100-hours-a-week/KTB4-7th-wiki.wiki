@@ -203,6 +203,5 @@
 
 ## 5. 참고 문서
 
-- [API 정의서 원본](https://www.notion.so/3d46c3b81f728060aab6f73986e22ef8)
-- [프로젝트 요구사항 분석](https://www.notion.so/3cd6c3b81f728068955ddd6fc751400c)
-- [ERD 정의서](https://www.notion.so/ERD-3d06c3b81f72801eacbec8ff1ba2fb6b)
+- [API 설계서](https://docs.google.com/spreadsheets/d/1rmT9X-Z9pL4gB3M1ZuHCPky8Lvoq0sL9T687qhKlgKQ/edit?hl=ko&gid=1109075118#gid=1109075118)
+- [API 정의서](https://www.notion.so/API-3d57f3faed48806bb27fd7f04ba53d5a?source=copy_link)
