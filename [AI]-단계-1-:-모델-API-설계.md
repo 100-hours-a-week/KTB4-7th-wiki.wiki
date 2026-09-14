@@ -231,6 +231,7 @@ Backend → AI Server 호출은 내부 서비스 간 통신으로 한정한다.
 | `predictions[]` | array | Ridge 모델 추론 결과 | 대상 월 일별 예측, 최대 31건 |
 | `predictions[].date` | string | — | 예측 대상일 |
 | `predictions[].predictedAmount` | int | Ridge 추론값 | 해당일 예측 매출액(원) |
+| `predictions[].isHoliday` | boolean | `holidays.KR` 판정 | (v2) 해당 예측일의 공휴일 여부. Backend는 이 값을 `SALES_PREDICTION`에 함께 저장해두고, `solutions/generate` 호출 시 `context.isHoliday`에 그대로 재사용한다(판정 소스 이원화 방지) |
 | `monthlyTotal.predictedAmount` | int | `predictions[].predictedAmount` 합계 | 월간 예상 매출 |
 | `monthlyTotal.vsPrevMonth` | float | `(당월 예측합 − 전월 실측합) / 전월 실측합` | 전월 대비 증감율. 점주 최대 관심 지표 |
 | `dowAverage[]` | array | `predictions[]`를 요일별로 그룹핑해 평균 | 7개 항목 |
@@ -243,8 +244,8 @@ Backend → AI Server 호출은 내부 서비스 간 통신으로 한정한다.
   "status": "SUCCESS",
   "targetMonth": "2026-08",
   "predictions": [
-    { "date": "2026-08-01", "predictedAmount": 1180000 },
-    { "date": "2026-08-02", "predictedAmount": 1920000 }
+    { "date": "2026-08-01", "predictedAmount": 1180000,  "isHoliday": false },
+    { "date": "2026-08-02", "predictedAmount": 1920000,  "isHoliday": false }
   ],
   "monthlyTotal": {
     "predictedAmount": 37200000,
@@ -503,3 +504,4 @@ data: [DONE]
 | 1 | 인증 헤더 방식 (`X-Internal-Api-Key`, mTLS 등) | 미정 | 서버간 통신 보안 수준 |
 | 2 | v2 날씨 데이터를 `history`에 포함할지 별도 필드로 받을지 | 검토중 | 예측 모델 확장 시 요청 스키마 변경 범위 |
 | 3 | `categoryBreakdown`/`hourlyProfile` `unit`·`aggregation` 명시 여부 | 미정 | `evidence.value`가 합계인지 평균인지 Backend가 대조 검증할 때 필요 |
+| 4 | 챗봇 일별 질문 횟수 제한 | 미정 | 미확정 시 LLM 비용 통제·남용 방지 장치 없음 |
