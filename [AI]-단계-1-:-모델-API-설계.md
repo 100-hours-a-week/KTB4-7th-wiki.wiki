@@ -23,7 +23,7 @@
 | 월 1회 업로드 시 그 달 30일 예측 | 예측은 배치 계산, 업로드 시 **1회만** 호출(`forecast/batch`). 요청 시 재계산 없이 DB 조회만 |
 | 매일 00:00 전일 실적 기반 솔루션 재생성 | `solutions/generate`를 업로드 직후(`UPLOAD`) + 매일 00:00(`SCHEDULED`) 재호출. 전일 00:00:00~23:59:59 실적 + 예측 모델 출력을 함께 전달 |
 | 실시간 챗봇 질의응답 | SSE 토큰 스트리밍(`chat/messages`), 세션 없이 사용자당 대화 이력 하나 |
-| 신규/데이터 부족 매장 대응 | `history` 3개월 미만이면 임의 추정 없이 `INSUFFICIENT_HISTORY`로 명시 반환 |
+| 신규/데이터 부족 매장 대응 | `dailySales` 3개월 미만이면 임의 추정 없이 `INSUFFICIENT_HISTORY`로 명시 반환 |
 | 모델·프롬프트 교체 시 Backend 영향 최소화 | Backend는 계산된 값만 소비, AI 내부 모델 교체는 이 계약 안에서 흡수(`modelVersion` 필드로만 드러남) |
 | 장애 격리 | AI 서버 별도 EC2, Backend SG에서만 인바운드 허용 |
 | LLM 비용 통제 | MVP는 Claude API 고정 트래픽(v1: 월 1천-5천 건 / v2(1년 후 성장 가정): 월 4-5만 건대), v2에 로컬 vLLM 배치 전환 검토 |
@@ -48,7 +48,7 @@
 
 ### 3.3 데이터 계약과 최소 이력
 
-- `forecast/batch`는 `history`(누적 전체 일별 매출) **최소 3개월**을 요구한다. Ridge 최종 피처 중 `prev_growth`(전전월 대비 전월 증가율)가 전전월까지의 집계를 필요로 하기 때문이다. 모델 자체의 학습 최소 행 수는 60행이지만, 60일~3개월 구간은 `prev_growth`가 0으로 보정된 저신뢰 예측이 되므로 **제품 정책상 3개월 미만은 아예 실패로 처리**한다(모델의 기술적 최소치보다 보수적인 값임을 팀 내부에 남겨둔다).
+- `forecast/batch`는 `dailySales`(누적 전체 일별 매출 집계) **최소 3개월**을 요구한다. Ridge 최종 피처 중 `prev_growth`(전전월 대비 전월 증가율)가 전전월까지의 집계를 필요로 하기 때문이다. 모델 자체의 학습 최소 행 수는 60행이지만, 60일~3개월 구간은 `prev_growth`가 0으로 보정된 저신뢰 예측이 되므로 **제품 정책상 3개월 미만은 아예 실패로 처리**한다(모델의 기술적 최소치보다 보수적인 값임을 팀 내부에 남겨둔다).
 - 이력이 부족하면 임의 추정값을 만들지 않고 `INSUFFICIENT_HISTORY` 상태로 명시 반환한다. Backend는 이 상태를 받으면 `solutions/generate` 호출 자체를 생략해야 한다(7.2절 참고).
 
 ---
@@ -89,7 +89,7 @@ sequenceDiagram
     participant DB as DB
 
     FE->>BE: 매출 업로드(UP-01)
-    BE->>AI: POST /internal/ai/forecast/batch (history, targetMonth)
+    BE->>AI: POST /internal/ai/forecast/batch (dailySales, targetMonth)
     AI-->>BE: 200 OK (predictions, monthlyTotal, dowAverage)
     BE->>DB: SALES_PREDICTION 저장
 
@@ -199,7 +199,7 @@ X-Internal-Api-Key: <service_token>
 | 예측 방식 | **30일 direct 예측** — lag 피처 배제(재귀형 예측의 오차 누적을 원천 차단). D+30이 가장 낮은 오차(30일 평균이 단일일 변동을 상쇄) |
 | 피처 (7종, 전부 예측 시점에 이미 확정된 값만 사용) | `dow`, `is_weekend`, `day_of_month`, `is_holiday`(`holidays.KR`), `prev_month_mean`, `prev_month_dow_mean`, `prev_growth` |
 | 출력 | 일별 매출액(amount) 30일치. **시간대·메뉴별 예측 없음** |
-| 학습 최소 행 수 | 60행(기술적 하한). 단, 제품 정책상 `history` 3개월 미만은 애초에 요청을 받지 않음(3.3절) |
+| 학습 최소 행 수 | 60행(기술적 하한). 단, 제품 정책상 `dailySales` 3개월 미만은 애초에 요청을 받지 않음(3.3절) |
 | 추론 비용 | 1초 미만, CPU만으로 충분 — 병목은 모델이 아니라 데이터 전달·전처리 구간 |
 | 서비스 흐름 | 월 1회 업로드 시 재학습 → 30일 예측을 DB에 저장 / 조회 요청 시엔 재계산 없이 DB 조회만 |
 
@@ -209,20 +209,21 @@ X-Internal-Api-Key: <service_token>
 |---|---|---|---|
 | `storeId` | int | O | 매장 ID |
 | `uploadId` | int | O | 이번 업로드 건 ID |
-| `targetMonth` | string (`YYYY-MM`) | O | 예측 대상 월. `history`보다 미래 |
-| `history` | array | O | 누적 전체 일별 매출 시계열. **최소 3개월** |
-| `history[].date` | string (`YYYY-MM-DD`) | O | 매출 발생일 (자정 기준 `calendar_date` — POS 화면과 대조 가능하도록 통일) |
-| `history[].amount` | int (원) | O | 해당일 매출 합계 |
+| `targetMonth` | string (`YYYY-MM`) | O | 예측 대상 월. `dailySales`보다 미래 |
+| `dailySales` | array | O | 누적 전체 일별 매출 집계 배열. **최소 3개월** |
+| `dailySales[].date` | string (`YYYY-MM-DD`) | O | 매출 발생일 (자정 기준 `calendar_date` — POS 화면과 대조 가능하도록 통일) |
+| `dailySales[].amount` | int (원) | O | 해당일 매출 합계 |
+| `dailySales[].orderCnt` | int | O | 해당일 주문 건수. 현재 모델 피처로는 미사용 — 추후 피처 확장 대비 스키마에 유지 |
 
 ```json
 {
   "storeId": 1024,
   "uploadId": 583,
   "targetMonth": "2026-08",
-  "history": [
-    { "date": "2026-05-01", "amount": 1216650 },
-    { "date": "2026-05-02", "amount": 1043870 },
-    { "date": "2026-07-31", "amount": 1147101 }
+  "dailySales": [
+    { "date": "2026-05-01", "amount": 1216650, "orderCnt": 42 },
+    { "date": "2026-05-02", "amount": 1043870, "orderCnt": 38 },
+    { "date": "2026-07-31", "amount": 1147101, "orderCnt": 45 }
   ]
 }
 ```
@@ -268,7 +269,7 @@ X-Internal-Api-Key: <service_token>
 
 #### 이력 부족 시 (200, `INSUFFICIENT_HISTORY`)
 
-| history 기간 | 동작 |
+| dailySales 기간 | 동작 |
 |---|---|
 | 3개월 이상 | 정상 예측 |
 | 3개월 미만 | 예측 불가. `status: "INSUFFICIENT_HISTORY"`, `predictions: []` |
@@ -507,6 +508,6 @@ data: [DONE]
 | # | 항목 | 임시값 | 영향 |
 |---|---|---|---|
 | 1 | 인증 헤더 방식 (`X-Internal-Api-Key` vs mTLS) | `X-Internal-Api-Key` | 서버간 통신 보안 수준 |
-| 2 | v2 날씨 데이터를 `history`에 포함할지 별도 필드로 받을지 | 검토중 | 예측 모델 확장 시 요청 스키마 변경 범위 |
+| 2 | v2 날씨 데이터를 `dailySales`에 포함할지 별도 필드로 받을지 | 검토중 | 예측 모델 확장 시 요청 스키마 변경 범위 |
 | 3 | `categoryBreakdown`/`hourlyProfile` `unit`·`aggregation` 명시 여부 | 미정 | `evidence.value`가 합계인지 평균인지 Backend가 대조 검증할 때 필요 |
 | 4 | 챗봇 일별 질문 횟수 제한 | 미정 | 미확정 시 LLM 비용 통제·남용 방지 장치 없음 |
