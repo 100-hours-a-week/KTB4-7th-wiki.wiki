@@ -87,7 +87,8 @@ def forecast_batch(daily_sales, target_month):
     # ③ 피처 생성 — 예측 시점에 확정 가능한 정보만
     df = to_dataframe(daily_sales)
     feat = make_features(df)      # dow, is_weekend, day_of_month, is_holiday,
-                                  # prev_month_mean, prev_month_dow_mean, prev_growth
+                                  # prev_month_mean, prev_month_dow_mean, 
+                                  # prev_growth (내부에서 결측 fillna(0.0) 처리 — 2단계 5.1)
 
     train  = feat[feat.date <  month_start(target_month)].dropna(subset=FEATS)
     future = calendar_frame(target_month)    # 대상 월 30일치 빈 프레임
