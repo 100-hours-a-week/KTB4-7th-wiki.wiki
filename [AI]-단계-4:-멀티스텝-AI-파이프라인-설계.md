@@ -166,11 +166,11 @@ def generate_with_retry(metrics, max_retry=1):
         parsed = try_parse(raw)              # 스키마 검증까지
         if parsed:
             return parsed
-    raise SolutionGenerationError()          # 500 반환, 전일 솔루션 유지
+    raise SolutionGenerationError()          # 500 반환
 ```
 
 재시도는 **1회로 제한**한다. 무한 재시도는 배치 시간을 예측 불가능하게 만든다.
-최종 실패 시 전일 솔루션을 유지하고 화면에 갱신 실패를 표시한다.
+최종 실패 시 갱신 실패 화면 SOL-05(빈 화면+실패 안내+재시도)를 표시한다.
 
 > **수치 검증 단계를 두지 않는다.** 화면설계서에는 "답변 수치가 산출값과
 > 불일치 시 재생성" 예외 처리가 있으나, LLM 출력에서 수치를 파싱해 대조하는 것은
