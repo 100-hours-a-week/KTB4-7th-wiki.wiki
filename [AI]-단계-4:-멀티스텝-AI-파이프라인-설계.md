@@ -101,8 +101,8 @@ def forecast_batch(daily_sales, target_month):
     # ⑤ 예측 — 단일 forward, recursive 아님
     pred = model.predict(encode(future[FEATS]))
 
-    return [{"date": d, "predictedAmount": int(p), "isHoliday": bool(ih),}
-            for d, p in zip(future.date, pred)]
+    return [{"date": d, "predictedAmount": int(p), "isHoliday": bool(ih)}
+            for d, p, ih in zip(future.date, pred, future.is_holiday)]
 ```
 
 **⑤가 단일 호출이라는 점이 핵심이다.** 자기 예측값을 다음 스텝 입력으로
@@ -222,13 +222,13 @@ flowchart LR
 
 ```python
 # 그래프 진입 전 — DB에서 최근 N개 로드
-history = fetch_recent_messages(session_id, limit=N)
+history = fetch_recent_messages(user_id, limit=N)
 
 # 그래프 실행
 result = graph.invoke({"messages": history + [user_msg]})
 
 # 종료 후 — 새 메시지만 저장
-save_messages(session_id, [user_msg, result["messages"][-1]])
+save_messages(user_id, [user_msg, result["messages"][-1]])
 ```
 
 **대화 이력은 LangGraph checkpointer가 아니라 별도 메시지 테이블에 저장한다.**
