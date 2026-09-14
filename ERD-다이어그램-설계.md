@@ -152,5 +152,5 @@
 
 ## 6. 참고 문서
 
-- [ERD 정의서](https://www.notion.so/ERD-3d06c3b81f72801eacbec8ff1ba2fb6b?source=copy_link)
+- [ERD 정의서](https://www.notion.so/ERD-3d07f3faed48807aa1e0efe32abd2283?source=copy_link)
 - [ERDCloud 다이어그램](https://www.erdcloud.com/d/YCaxgrtSfbvMcQCHM)
