@@ -16,6 +16,8 @@ flowchart TD
     subgraph AI["AI Server (별도 EC2, Backend SG만 인바운드 허용)"]
         FORECAST["예측 모듈<br/>Ridge(alpha=12), 7피처"]
         SOLUTION["솔루션 모듈<br/>Claude API, 카드 3장+인사이트"]
+        ASSIST["보조 모듈<br/>(메뉴 인식·리뷰 요약, v2/v3 예정)"]:::future
+        classDef future stroke-dasharray: 5 5,opacity:0.7
         CHAT["챗봇 에이전트<br/>LangGraph 단일 에이전트, 툴 6종"]
 
     end
