@@ -50,7 +50,6 @@ flowchart TD
     CHAT -->|"SSE 스트리밍"| FE
     CHAT -.->|"REST"| EXT
 
-    FE -->|"조회(DB read only)"| DB
 ```
 
 ### 구성요소별 도입 이유·효과
