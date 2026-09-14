@@ -26,7 +26,7 @@
 | 신규/데이터 부족 매장 대응 | `history` 3개월 미만이면 임의 추정 없이 `INSUFFICIENT_HISTORY`로 명시 반환 |
 | 모델·프롬프트 교체 시 Backend 영향 최소화 | Backend는 계산된 값만 소비, AI 내부 모델 교체는 이 계약 안에서 흡수(`modelVersion` 필드로만 드러남) |
 | 장애 격리 | AI 서버 별도 EC2, Backend SG에서만 인바운드 허용 |
-| LLM 비용 통제 | MVP는 Claude API 고정 트래픽(월 약 3만 건 가정), v2에 로컬 vLLM 배치 전환 검토 |
+| LLM 비용 통제 | MVP는 Claude API 고정 트래픽(v1: 월 1천~5천 건 / v2(1년 후 성장 가정): 월 4~5만 건대), v2에 로컬 vLLM 배치 전환 검토 |
 
 ---
 
