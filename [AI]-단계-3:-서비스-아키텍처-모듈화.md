@@ -105,24 +105,24 @@ flowchart LR
 
 **BE → AI**
 
-| 엔드포인트 | 호출 시점 | 반환 |
-| --- | --- | --- |
-| `POST /internal/ai/forecast/batch` | 업로드 시 1회 | 그 달 일별 예측 배열 |
-| `POST /internal/ai/solutions/generate` | 업로드 직후 + 매일 00:00 | 카드 3장 + AI 인사이트 |
-| `POST /internal/ai/chat/messages` | 사용자 질문 시 | SSE 청크 스트림 |
-| `POST /internal/ai/menu-recognition` (v2) | 메뉴 등록 시 | 인식 항목 배열 |
-| `POST /internal/ai/reviews/summarize` (v3) | 리뷰 수집 시 | 감성 요약 |
+| 엔드포인트 | 호출 시점 | 반환 | 버전 |
+| --- | --- | --- |--- |
+| `POST /internal/ai/forecast/batch` | 업로드 시 1회 | 그 달 일별 예측 배열 | v1 |
+| `POST /internal/ai/solutions/generate` | 업로드 직후 + 매일 00:00 | 카드 3장 + AI 인사이트 |v1 |
+| `POST /internal/ai/chat/messages` | 사용자 질문 시 | SSE 청크 스트림 |v1 |
+| `POST /internal/ai/menu-recognition` | 메뉴 등록 시 | 인식 항목 배열 | v2 |
+| `POST /internal/ai/reviews/summarize` | 리뷰 수집 시 | 감성 요약 |v3 |
 
 **AI → BE (툴 6종)**
 
-| 엔드포인트 | 반환 |
-| --- | --- |
-| `GET /internal/v1/sales/summary` | 기간 매출 요약·전기 대비 증감 |
-| `GET /internal/v1/sales/categories` | 카테고리·상품별 기여도 |
-| `GET /internal/v1/sales/hourly-profile` | 요일 × 시간 매출 분포 |
-| `GET /internal/v1/forecast` | 저장된 일별 예측 |
-| `GET /internal/v1/profit` | 고정비 반영 순이익 |
-| `GET /internal/v1/reviews/summary` | 저장된 리뷰 감성 요약 |
+| 엔드포인트 | 반환 | 버전 |
+| --- | --- | --- |
+| `GET /internal/v1/sales/summary` | 기간 매출 요약·전기 대비 증감 | v1 |
+| `GET /internal/v1/sales/categories` | 카테고리·상품별 기여도 | v1 |
+| `GET /internal/v1/sales/hourly-profile` | 요일 × 시간 매출 분포 | v1 |
+| `GET /internal/v1/forecast` | 저장된 일별 예측 | v1 |
+| `GET /internal/v1/profit` | 고정비 반영 순이익 | v2 |
+| `GET /internal/v1/reviews/summary` | 저장된 리뷰 감성 요약 | v3 |
 
 ### 3.3 데이터 포맷 규약
 
