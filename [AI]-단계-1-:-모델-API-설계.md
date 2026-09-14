@@ -133,12 +133,17 @@ sequenceDiagram
 | 배치 위치 | 별도 EC2 (Backend와 분리, 장애 격리 목적) |
 | 인바운드 허용 | Backend 보안그룹에서만 허용 — AI 서버는 외부에 노출되지 않음 |
 | Content-Type | `application/json` (SSE 응답만 `text/event-stream`) |
+| 인증 헤더 | `X-Internal-Api-Key: <서버간 인증키>` — mTLS 대비 확정 필요(9장 참고) |
 | 성공 상태 | `200` |
 | 실패 상태 | `400`, `401`, `403`, `422`, `429`, `500`, `502`, `504` |
 
 ### 6.2 인증 및 인가
 
 Backend → AI Server 호출은 내부 서비스 간 통신으로 한정한다.
+
+```http
+X-Internal-Api-Key: <service_token>
+```
 
 - Backend가 사용자 인증과 매장 접근 권한을 먼저 검증한다.
 - AI Server는 사용자 로그인 토큰을 받지도, 해석하지도 않는다. 허용된 Backend 요청인지만 검증한다.
@@ -501,7 +506,7 @@ data: [DONE]
 
 | # | 항목 | 임시값 | 영향 |
 |---|---|---|---|
-| 1 | 인증 헤더 방식 (`X-Internal-Api-Key`, mTLS 등) | 미정 | 서버간 통신 보안 수준 |
+| 1 | 인증 헤더 방식 (`X-Internal-Api-Key` vs mTLS) | `X-Internal-Api-Key` | 서버간 통신 보안 수준 |
 | 2 | v2 날씨 데이터를 `history`에 포함할지 별도 필드로 받을지 | 검토중 | 예측 모델 확장 시 요청 스키마 변경 범위 |
 | 3 | `categoryBreakdown`/`hourlyProfile` `unit`·`aggregation` 명시 여부 | 미정 | `evidence.value`가 합계인지 평균인지 Backend가 대조 검증할 때 필요 |
 | 4 | 챗봇 일별 질문 횟수 제한 | 미정 | 미확정 시 LLM 비용 통제·남용 방지 장치 없음 |
