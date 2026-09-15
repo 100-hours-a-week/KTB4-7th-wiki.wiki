@@ -26,14 +26,14 @@ flowchart TB
         A2 --> A3["③ 피처 생성<br/>달력 + 전월 집계"]
         A3 --> A4["④ 모델 학습<br/>Ridge"]
         A4 --> A5["⑤ 30일 예측"]
-        A5 --> A6[("SALES_PREDICTION")]
+        A5 --> A6[("sales_forecasts")]
     end
 
     subgraph B["B. 솔루션 생성 파이프라인 (일 1회)"]
         B1["① 지표 수집<br/>(BE 분석 모듈)"] --> B2["② metrics JSON 조립"]
         B2 --> B3["③ LLM 1회 호출<br/>카드 3장 + 인사이트"]
         B3 --> B4["④ JSON 파싱·검증"]
-        B4 --> B5[("SOLUTION_BUNDLE")]
+        B4 --> B5[("solution_bundles")]
     end
 
     subgraph C["C. AI 챗봇 파이프라인 (요청 시)"]
@@ -56,7 +56,7 @@ flowchart TB
 | 단계 | 역할 | 담당 | 산출물 |
 | --- | --- | --- | --- |
 | ① 업로드 | POS 엑셀 수신·검증 | BE | 원본 파일 |
-| ② 전처리·집계 | 파싱, 취소 소급, 카테고리 정규화, 일별 집계 | BE | `daily_sales` |
+| ② 전처리·집계 | 파싱, 취소 소급, 카테고리 정규화, 일별 집계 | BE | `sales_daily_summaries` |
 | ③ 피처 생성 | 달력 피처 + 전월 집계 + 추세 | AI | 피처 행렬 |
 | ④ 모델 학습 | Ridge(α=12) 학습 | AI | 계수 |
 | ⑤ 예측 | 대상 월 30일치 일괄 산출 | AI | 예측 배열 |
@@ -133,7 +133,7 @@ D+30 MAPE가 D+1보다 낮게 나온 것이 이를 뒷받침한다.
 | ② metrics 조립 | 확정 수치만 JSON으로 압축 | BE |
 | ③ LLM 호출 | 카드 3장 + AI 인사이트 **1회 호출로 동시 생성** | AI |
 | ④ 파싱·검증 | JSON 스키마 검증, 실패 시 재시도 | AI |
-| ⑤ 저장 | `SOLUTION_BUNDLE` 적재 | BE |
+| ⑤ 저장 | `solution_bundles` 적재 | BE |
 
 ### 3.2 ③의 프롬프트 구성
 
@@ -206,12 +206,12 @@ flowchart LR
 
 | 툴 | 반환 | 참조 테이블 |
 | --- | --- | --- |
-| `get_sales_summary` | 기간 매출·전기 대비 증감 | `daily_sales` |
-| `get_category_breakdown` | 카테고리·상품별 기여도 | `daily_category`, `daily_item` |
-| `get_hourly_profile` | 요일 × 시간 매출 분포 | `hourly_profile` |
-| `get_forecast` | 저장된 일별 예측 | `SALES_PREDICTION` |
-| `get_profit` | 고정비 반영 순이익 | `daily_sales` + `store_cost` |
-| `get_review_summary` | 리뷰 긍부정 요약 | `review_summary` |
+| `get_sales_summary` | 기간 매출·전기 대비 증감 | `sales_daily_summaries` |
+| `get_category_breakdown` | 카테고리·상품별 기여도 | `daily_category`, `daily_item` (⚠️ ERD 미정의 — 8장 참고) |
+| `get_hourly_profile` | 요일 × 시간 매출 분포 | `sales_hourly_summaries` |
+| `get_forecast` | 저장된 일별 예측 | `sales_forecasts` |
+| `get_profit` | 고정비 반영 순이익 | `sales_daily_summaries` + `store_cost_items` |
+| `get_review_summary` | 리뷰 긍부정 요약 | `review_analyses`(v3, ERD 예정 테이블명) |
 
 **설계 제약 세 가지**
 
@@ -303,3 +303,4 @@ save_messages(user_id, [user_msg, result["messages"][-1]])
 - [ ] 예측 배치 전 구간 실측 후 동기 호출 유지 여부 확정
 - [ ] 솔루션 생성 실패 시 전일 솔루션 유지 정책 화면설계서 반영
 - [ ] `history` 절단 기준(N값)과 대화 이력 보관 기간
+- [ ] `get_category_breakdown`이 참조하는 `daily_category`/`daily_item`은 ERD·요구사항 분석서 어디에도 대응 테이블이 없음(요구사항은 "메뉴별 성과 분석"만 명시, ERD SALES 도메인은 메뉴 단위 `menu_analysis_results`만 존재) — 카테고리 단위 분석이 MVP 범위에 포함되는지부터 BE와 확인 필요
