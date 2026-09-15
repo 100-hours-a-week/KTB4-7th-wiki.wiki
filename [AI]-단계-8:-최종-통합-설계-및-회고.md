@@ -22,9 +22,9 @@ flowchart TD
 
     end
 
-    DB[("RDS MySQL<br/>SALES_PREDICTION 
-    · SOLUTION_BUNDLE 
-    · daily_sales")]
+    DB[("RDS MySQL<br/>sales_forecasts 
+    · solution_bundles 
+    · sales_daily_summaries")]
     EXT["외부 API<br/>Claude API / 기상청·상권(v2)"]
 
     FE -->|"매출 업로드"| COLLECT
@@ -34,13 +34,13 @@ flowchart TD
     ANALYSIS <-->|"업로드 시 1회
      forecast/batch 호출 
     · predictions 반환"| FORECAST
-    ANALYSIS <-->|"SALES_PREDICTION 저장 
+    ANALYSIS <-->|"sales_forecasts 저장 
     · 예측값 조회"| DB
 
     ANALYSIS <-->|"업로드직후+00:00
     solutions/generate 호출 
     · cards+evidence 반환"| SOLUTION
-    ANALYSIS -->|"SOLUTION_BUNDLE 저장
+    ANALYSIS -->|"solution_bundles 저장
     (evidence 포함)"| DB
 
     SOLUTION -->|"REST"| EXT
