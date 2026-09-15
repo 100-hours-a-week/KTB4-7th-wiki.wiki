@@ -24,7 +24,7 @@ flowchart TD
 
     DB[("RDS MySQL<br/>SALES_PREDICTION 
     · SOLUTION_BUNDLE 
-    · daily_sales_agg")]
+    · daily_sales")]
     EXT["외부 API<br/>Claude API / 기상청·상권(v2)"]
 
     FE -->|"매출 업로드"| COLLECT
