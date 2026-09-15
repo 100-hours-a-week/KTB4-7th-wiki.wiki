@@ -30,9 +30,9 @@ flowchart TB
 
     subgraph Data["데이터 계층"]
         RAW[("원장 DB<br/>거래 원본")]
-        AGG[("집계 테이블<br/>daily_sales<br/>hourly_profile")]
-        PREDDB[("SALES_PREDICTION")]
-        SOLDB[("SOLUTION_BUNDLE<br/>saved_solution")]
+        AGG[("집계 테이블<br/>sales_daily_summaries<br/>sales_hourly_summaries")]
+        PREDDB[("sales_forecasts")]
+        SOLDB[("solution_bundles<br/>saved_solutions")]
         CACHE[("Redis<br/>prompt 캐시")]
     end
 
@@ -59,7 +59,7 @@ flowchart TB
 | 모듈 | 책임 (domain) | 왜 이 경계로 분리했는가 |
 | --- | --- | --- |
 | **데이터 수집 모듈** (BE) | POS 파일 업로드·검증, 취소 건 소급 처리, 카테고리 정규화 | POS 벤더별 포맷이 계속 추가된다(토스 → OK POS → 기타). **어댑터 패턴**으로 파서만 교체 가능하도록 격리해, 신규 POS 지원 시 다른 모듈은 무변경이다 |
-| **분석 모듈** (BE) | 매출 집계, 고정비 반영 순익, 시간대별 기여이익, AI → BE 툴 6종 제공, **forecast/batch·solutions/generate 호출 및 결과 저장(SALES_PREDICTION·SOLUTION_BUNDLE)** | 결정론적 계산 영역이다. 회계 로직은 정확성이 생명이므로 확률적 생성과 물리적으로 분리한다. **매출분석 화면과 챗봇 툴이 이 모듈을 공유**해 로직 중복을 제거한다. **AI 호출과 DB 저장을 이 모듈 하나로 모아 쓰기 경로를 단일화**했다 — AI 서버는 계산 결과만 반환하고 서비스 DB에는 직접 접근하지 않는다 |
+| **분석 모듈** (BE) | 매출 집계, 고정비 반영 순익, 시간대별 기여이익, AI → BE 툴 6종 제공, **forecast/batch·solutions/generate 호출 및 결과 저장(sales_forecasts·solution_bundles)** | 결정론적 계산 영역이다. 회계 로직은 정확성이 생명이므로 확률적 생성과 물리적으로 분리한다. **매출분석 화면과 챗봇 툴이 이 모듈을 공유**해 로직 중복을 제거한다. **AI 호출과 DB 저장을 이 모듈 하나로 모아 쓰기 경로를 단일화**했다 — AI 서버는 계산 결과만 반환하고 서비스 DB에는 직접 접근하지 않는다 |
 | **예측 모듈** (AI) | 피처 생성, 모델 학습·추론, 월간 배치 예측(결과는 분석 모듈에 반환하며 직접 저장하지 않음) | 모델 롤백이 서비스 롤백을 유발해서는 안 된다. Python ML 스택 의존성도 BE에서 격리된다 |
 | **솔루션 모듈** (AI) | 프롬프트 조립, LLM 호출(카드 3장 + 인사이트, 1회 호출), 결과는 분석 모듈에 반환하며 직접 저장하지 않음 | **외부 API 의존 = 장애 격리 대상.** LLM API 장애 시에도 매출분석은 정상 동작해야 한다 |
 | **챗봇 모듈** (AI) | LangGraph 단일 에이전트 오케스트레이션, 툴 6종 호출 판단, SSE 스트리밍 | 배치성인 솔루션 모듈과 지연 특성이 다르다 — 챗봇은 사용자가 붙어 응답을 기다리는 **실시간 동기 요청**(30초 내), 솔루션 생성은 하루 몇 번 튀는 **배치 호출**(수초 허용)이다. 같은 "LLM 호출"이라도 트래픽 패턴·스케일링 정책이 달라 독립 모듈로 분리한다. |
@@ -83,7 +83,7 @@ flowchart LR
 
 - 툴은 6개 이하로 유지해 설명 중복에 따른 오선택을 방지한다.
 - 계산은 코드가, 해석은 모델이 담당한다. 툴은 사전 집계 테이블 조회만 수행(목표 50ms 이내).
-- 대화 이력은 LangGraph checkpointer가 아닌 **BE의 `chat_message` 테이블**에 저장한다. 그래프 실행 상태와 화면 표시용 메시지는 용도가 다르며, 소유권 검증·보관 기간 배치·감사 로그가 모두 메시지 테이블에 걸리기 때문이다. AI는 `history` 파라미터로 받기만 한다.
+- 대화 이력은 LangGraph checkpointer가 아닌 **BE의 `chat_messages` 테이블**에 저장한다. 그래프 실행 상태와 화면 표시용 메시지는 용도가 다르며, 소유권 검증·보관 기간 배치·감사 로그가 모두 메시지 테이블에 걸리기 때문이다. AI는 `history` 파라미터로 받기만 한다.
 - 툴 실행 실패 시 `agent` 노드로 복귀해 재시도하며, 2회 실패 시 실패 문구를 반환한다.
 
 ---
@@ -142,10 +142,10 @@ flowchart LR
 | 버저닝 | URL 경로(`/v1`) + 응답에 `modelVersion`, `promptVersion` 포함 |
 | 계약 관리 | OpenAPI 스펙을 레포에 커밋, 스펙 우선 개발. 변경은 PR 리뷰 |
 | 하위 호환 | 필드 추가는 허용, 삭제·타입 변경은 버전 상향 |
-| 저장 스냅샷 | `saved_solution`은 생성 시점의 `modelVersion`, `promptVersion`, `evidence`를 함께 저장해 사후 추적 가능 |
+| 저장 스냅샷 | `saved_solutions`는 생성 시점의 `modelVersion`, `promptVersion`, `evidence`를 함께 저장해 사후 추적 가능 |
 | 인증 | 서버 간 `X-Internal-Api-Key` (mTLS 전환 검토 중). LLM API 키는 AI 서버에만 보관하고 클라이언트에 노출하지 않는다 |
 | 권한 | `storeId` 소유권을 BE에서 검증한 뒤 AI를 호출한다. AI는 전달받은 `storeId` 범위만 조회한다 |
-| DB 접근 | AI 서버는 서비스 DB(`SALES_PREDICTION`·`SOLUTION_BUNDLE` 등)에 직접 접근하지 않는다. `forecast/batch`·`solutions/generate` 결과는 분석 모듈(BE)이 받아 저장하며, AI 서버는 DB 자격증명을 갖지 않는다. 단, Redis 프롬프트 캐시는 소유권·감사 대상이 아닌 AI 자체 성능 캐시로 예외로 둔다 |
+| DB 접근 | AI 서버는 서비스 DB(`sales_forecasts`·`solution_bundles` 등)에 직접 접근하지 않는다. `forecast/batch`·`solutions/generate` 결과는 분석 모듈(BE)이 받아 저장하며, AI 서버는 DB 자격증명을 갖지 않는다. 단, Redis 프롬프트 캐시는 소유권·감사 대상이 아닌 AI 자체 성능 캐시로 예외로 둔다 |
 
 ---
 
@@ -183,6 +183,6 @@ flowchart LR
 
 **구체 사례 — LLM API 장애 시나리오**
 
-솔루션·챗봇이 실패해도 `SALES_PREDICTION`과 집계 테이블은 이미 DB에 있으므로, 점주는 매출분석 화면과 이번 달 예측을 정상적으로 볼 수 있다. 실패하는 것은 "오늘의 솔루션" 카드와 챗봇뿐이며, 화면설계서에 정의된 실패 문구로 처리된다. 모듈이 합쳐져 있었다면 LLM 타임아웃이 같은 프로세스의 조회 요청까지 지연시켰을 것이다.
+솔루션·챗봇이 실패해도 `sales_forecasts`와 집계 테이블은 이미 DB에 있으므로, 점주는 매출분석 화면과 이번 달 예측을 정상적으로 볼 수 있다. 실패하는 것은 "오늘의 솔루션" 카드와 챗봇뿐이며, 화면설계서에 정의된 실패 문구로 처리된다. 모듈이 합쳐져 있었다면 LLM 타임아웃이 같은 프로세스의 조회 요청까지 지연시켰을 것이다.
 
 ---
