@@ -15,7 +15,7 @@ flowchart TB
     AG -->|매출 관련| T1["구조화 조회<br/>툴 5종"]
     AG -->|리뷰 관련| T2["get_review_summary<br/>+ 관련 리뷰 검색"]
 
-    T1 --> DB[("집계 테이블<br/>daily_sales / hourly_profile<br/>daily_category / prediction")]
+    T1 --> DB[("집계 테이블<br/>sales_daily_summaries / sales_hourly_summaries<br/>daily_category(⚠️미정의) / sales_forecasts")]
     T2 --> VS[("리뷰 저장소<br/>원문 + 임베딩")]
 
     DB --> CTX["컨텍스트 조립"]
@@ -104,9 +104,9 @@ flowchart LR
     subgraph 수집["수집 (배치)"]
         R1["리뷰 크롤링"] --> R2["정제·중복 제거"]
         R2 --> R3["임베딩 생성"]
-        R3 --> R4[("review<br/>원문 + 벡터")]
+        R3 --> R4[("reviews<br/>원문 + 벡터")]
         R2 --> R5["LLM 감성 요약<br/>1회 배치"]
-        R5 --> R6[("review_summary")]
+        R5 --> R6[("review_analyses")]
     end
 
     subgraph 조회["조회 (요청 시)"]
@@ -143,7 +143,7 @@ flowchart LR
 수십 ms 안에 끝난다. ANN 인덱스는 수만 건 이상에서 의미가 있다.
 
 ```sql
-CREATE TABLE review (
+CREATE TABLE reviews (
     review_id   BIGINT PRIMARY KEY,
     store_id    BIGINT NOT NULL,
     content     TEXT,
@@ -161,7 +161,7 @@ CREATE TABLE review (
 ```sql
 SELECT review_id, content, rating,
        DISTANCE(embedding, ?, 'COSINE') AS dist
-FROM review
+FROM reviews
 WHERE store_id = ?
   AND written_at >= ?
 ORDER BY dist
