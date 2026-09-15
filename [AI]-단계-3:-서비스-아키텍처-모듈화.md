@@ -30,7 +30,7 @@ flowchart TB
 
     subgraph Data["데이터 계층"]
         RAW[("원장 DB<br/>거래 원본")]
-        AGG[("집계 테이블<br/>daily_sales_agg<br/>hourly_profile")]
+        AGG[("집계 테이블<br/>daily_sales<br/>hourly_profile")]
         PREDDB[("SALES_PREDICTION")]
         SOLDB[("SOLUTION_BUNDLE<br/>saved_solution")]
         CACHE[("Redis<br/>prompt 캐시")]
