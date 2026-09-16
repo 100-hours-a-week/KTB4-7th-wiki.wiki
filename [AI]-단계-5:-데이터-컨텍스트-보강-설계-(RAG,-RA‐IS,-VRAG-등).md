@@ -139,35 +139,6 @@ flowchart LR
 | B. 별도 벡터 DB | Qdrant / pgvector 등 | 확장성, ANN 인덱스 | 운영 대상 1개 추가 |
 | C. FULLTEXT 검색 | MySQL 전문 검색 | 가장 단순, 임베딩 불필요 | 동의어·의역 처리 못 함 |
 
-**MVP는 A를 권한다.** 매장당 리뷰가 수백~수천 건 규모라면 전수 스캔도
-수십 ms 안에 끝난다. ANN 인덱스는 수만 건 이상에서 의미가 있다.
-
-```sql
-CREATE TABLE reviews (
-    review_id   BIGINT PRIMARY KEY,
-    store_id    BIGINT NOT NULL,
-    content     TEXT,
-    rating      TINYINT,
-    written_at  DATE,
-    sentiment   VARCHAR(10),          -- 긍정/부정/중립
-    embedding   VECTOR(1024),         -- MySQL 9.x
-    INDEX idx_store_date (store_id, written_at)
-);
-```
-
-`store_id`로 먼저 필터하면 스캔 대상이 한 매장 리뷰로 줄어든다.
-**매장별 파티셔닝이 사실상 인덱스 역할을 한다.**
-
-```sql
-SELECT review_id, content, rating,
-       DISTANCE(embedding, ?, 'COSINE') AS dist
-FROM reviews
-WHERE store_id = ?
-  AND written_at >= ?
-ORDER BY dist
-LIMIT 5;
-```
-
 MySQL 버전이 8.x라면 A가 불가하므로 **C(FULLTEXT)로 시작하고
 리뷰량이 늘면 B를 검토**한다.
 
