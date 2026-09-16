@@ -8,7 +8,7 @@
 
 ## 1. 설계 배경
 
-맴매 AI는 **매출 예측**(그 달 30일치 일별 매출)과 **솔루션 생성**(오늘의 카드 3장 + 인사이트), **매출분석 인사이트 생성**(관찰형 발견 문장), **챗봇 답변**을 별도 책임으로 나눈다.
+맴매 AI는 **매출 예측**(마지막 데이터 다음 날부터 35일치 일별 메뉴 매출)과 **솔루션 생성**(오늘의 카드 3장 + 인사이트), **매출분석 인사이트 생성**(관찰형 발견 문장), **챗봇 답변**을 별도 책임으로 나눈다.
 
 - 예측 모델(Ridge)과 카드 생성 모델(Claude API)은 계산 성격이 완전히 다르다 — 전자는 월 1회 배치, 후자는 매일 재실행 + 실시간 챗봇. 하나의 서버 프로세스에 묶으면 챗봇의 순간 부하가 예측 배치를 지연시킬 수 있다.
 - Backend에 모델 호출 로직을 직접 넣으면 모델·프롬프트 교체가 Backend 배포에 종속된다. 실제로 예측 모델은 Ridge→(잠재적으로) TimesFM-3, LLM은 Claude API→로컬 vLLM(v2)로 바뀔 예정이므로 교체 비용을 계약으로 흡수해야 한다.
@@ -20,9 +20,9 @@
 
 | 요구사항 | 설계 반영 |
 |---|---|
-| 월 1회 업로드 시 그 달 30일 예측 | 예측은 배치 계산, 업로드 시 **1회만** 호출(`forecast/batch`). 요청 시 재계산 없이 DB 조회만 |
+| 업로드 시 35일 예측 | 예측은 배치 계산, 업로드 시 **1회만** 호출(`forecast/batch`). 마지막 데이터 다음 날부터 35일을 예측하고, 30일이 지나면 Backend가 업로드를 안내한다. 요청 시 재계산 없이 DB 조회만 |
 | 매일 00:00 전일 실적 기반 솔루션 재생성 | `solutions/generate`를 업로드 직후(`UPLOAD`) + 매일 00:00(`SCHEDULED`) 재호출. 전일 00:00:00~23:59:59 실적 + 예측 모델 출력을 함께 전달. v2부터 날씨·공휴일 등 매일 바뀌는 외부 요인을 반영하기 위해 이 주기를 유지한다 |
-| 신규/데이터 부족 매장 대응 | `dailySales` 3개월 미만이면 임의 추정 없이 `INSUFFICIENT_HISTORY`로 명시 반환하고, `solutions/generate`도 함께 생략한다(3.3절). 이 구간의 공백은 매출분석 인사이트가 메운다 |
+| 신규/데이터 부족 매장 대응 | 이력 조건(3.3절)을 못 채우면 임의 추정 없이 `INSUFFICIENT_HISTORY`로 명시 반환하고, `solutions/generate`도 함께 생략한다(3.3절). 이 구간의 공백은 매출분석 인사이트가 메운다 |
 | 매출분석 화면 AI 인사이트 | `insights/generate`로 관찰형 인사이트 생성(AN-01 ③ "AI가 발견했어요"). 실측 집계만 입력받아 forecast 이력과 무관하게 동작하며, 최소 표본(14일) 기준만 넘으면 신규 매장도 첫 업로드부터 이용 가능 |
 | 실시간 챗봇 질의응답 | SSE 토큰 스트리밍(`chat/messages`), 세션 없이 사용자당 대화 이력 하나 |
 | 모델·프롬프트 교체 시 Backend 영향 최소화 | Backend는 계산된 값만 소비, AI 내부 모델 교체는 이 계약 안에서 흡수(`modelVersion` 필드로만 드러남) |
@@ -50,8 +50,18 @@
 
 ### 3.3 데이터 계약과 최소 이력
 
-- `forecast/batch`는 `dailySales`(누적 전체 일별 매출 집계) **최소 3개월**을 요구한다. Ridge 최종 피처 중 `prev_growth`(전전월 대비 전월 증가율)가 전전월까지의 집계를 필요로 하기 때문이다. 모델 자체의 학습 최소 행 수는 60행이지만, 60일~3개월 구간은 `prev_growth`가 0으로 보정된 저신뢰 예측이 되므로 **제품 정책상 3개월 미만은 아예 실패로 처리**한다(모델의 기술적 최소치보다 보수적인 값임을 팀 내부에 남겨둔다).
-- 이력이 부족하면 임의 추정값을 만들지 않고 `INSUFFICIENT_HISTORY` 상태로 명시 반환한다. Backend는 이 상태를 받으면 `solutions/generate` 호출 자체를 생략한다(7.2절 참고) — 솔루션 카드는 관찰에 더해 **행동을 처방**하므로, 표본이 얇은 구간에서 잘못된 처방을 내보내는 위험이 순수 관찰보다 크다.
+- `forecast/batch`는 `dailySales`(누적 전체 일별 **메뉴 매출** 집계)로 매 업로드마다 재학습하고, **마지막 데이터 다음 날부터 35일**을 예측한다. 35일인 이유는 다음 업로드까지의 공백을 덮기 위해서다 — 월말까지의 데이터를 올리면 다음 달 전체와 그다음 달 4~7일까지 덮인다.
+  - `amount`: 주차권·선불카드 충전 등 비메뉴를 제외한 메뉴 매출(`menu_net_amount`)
+  - `orderCnt`: 메뉴 수량 합이 0보다 큰 유효 주문 수
+  - `dailySales`는 날짜 오름차순이며 누락 없이 연속이어야 한다(매출이 없는 날은 `amount: 0`)
+- **이력 조건** — 아래 두 가지를 모두 만족해야 예측한다.
+  1. 예측 시작일이 속한 달의 **직전 두 달이 완전한 월**(1일~말일 데이터가 모두 존재)
+  2. **학습 행 60행 이상**. 첫 데이터 월은 전월 피처(`prev_month_mean` 등)가 없어 학습 행에서 제외되므로, 실질적으로 "첫 달 + 완전한 2개월"이 필요하다
+  - 이 조건은 기존 "3개월" 규칙을 `prev_growth`(전전월 대비 전월 증가율) 계산 요건에 맞춰 구체화한 것이다.
+- **불완전한 월**(월 중간에 시작하거나 끝나는 달)도 학습과 피처 계산에 그대로 사용한다. 월 중간에 끝나는 파일도 이력 조건은 시작 달의 직전 두 달로 판정하므로 정상 예측된다 — 다만 전월 대비 비교와 업로드 주기를 위해 **말일까지 내보내기를 권장**한다.
+- **피처 기준 고정** — 35일 전부 **예측 시작일이 속한 달의 직전 달** 집계로 `prev_month_mean`·`prev_month_dow_mean`·`prev_growth`를 채운다. 예측값을 다시 피처로 되먹이지 않는다(재귀 예측 금지).
+  - 실측 검증(샘플 176일, 4개 시점): 다음 달로 넘어가는 구간에서 이 방식이 MAPE 12.11%로, 그 달 예측 평균을 전월 값으로 이어 붙이는 방식(19.04%)보다 낮았다. 최근 30일 이동 평균으로 기준을 바꾸는 안도 비교했으나 4개 시점 통합 13.26%로 현행(12.63%)보다 나빠 채택하지 않았다.
+- 이력이 부족하면 임의 추정값을 만들지 않고 `INSUFFICIENT_HISTORY` 상태로 명시 반환한다. Backend는 이 상태를 받으면 `solutions/generate` 호출과 챗봇 사용을 모두 차단한다(7.2·7.3절 참고) — 솔루션 카드는 관찰에 더해 **행동을 처방**하므로, 표본이 얇은 구간에서 잘못된 처방을 내보내는 위험이 순수 관찰보다 크다.
 - 이 구간의 사용자 공백은 `insights/generate`(7.3절)가 메운다. 이 API는 forecast 이력과 무관하게, 실측 집계만으로 동작하는 **자체 최소 기준(14일)**을 따로 둔다 — 두 기준이 다른 이유는 "모델 학습 요구사항"(forecast)과 "패턴 판단에 필요한 최소 표본"(insights)이 서로 다른 문제이기 때문이다.
 
 ---
@@ -60,7 +70,7 @@
 
 | 엔드포인트 | 메서드 | 기능 | 버전 |
 |---|---|---|---|
-| `/internal/ai/forecast/batch` | POST | 그 달 일별 매출 예측 일괄 생성 (업로드 시 1회) | v1 |
+| `/internal/ai/forecast/batch` | POST | 마지막 데이터 다음 날부터 35일 일별 매출 예측 일괄 생성 (업로드 시 1회, 이력 조건 충족 매장만) | v1 |
 | `/internal/ai/solutions/generate` | POST | 오늘의 솔루션 카드 최대 3장 + 인사이트 생성 (업로드 직후 + 매일 00:00, `dailySales` 3개월 이상만) | v1 |
 | `/internal/ai/insights/generate` | POST | 매출분석 화면용 관찰형 인사이트 최대 3건 생성 (업로드 시점마다, `dataDays` 14일 이상) | v1 |
 | `/internal/ai/chat/messages` | POST | 챗봇 질문 답변 생성 (SSE 스트리밍) | v1 |
@@ -92,17 +102,17 @@ sequenceDiagram
     participant DB as DB
 
     FE->>BE: 매출 업로드(UP-01)
-    BE->>AI: POST /internal/ai/forecast/batch (dailySales, targetMonth)
-    AI-->>BE: 200 OK (predictions, monthlyTotal, dowAverage) 또는 INSUFFICIENT_HISTORY
+    BE->>AI: POST /internal/ai/forecast/batch (dailySales, forecastStartDate)
+    AI-->>BE: 200 OK (predictions 35건) 또는 INSUFFICIENT_HISTORY
     BE->>DB: SALES_PREDICTION 저장
 
-    alt dailySales 3개월 이상
+    alt 이력 조건 충족
         BE->>AI: POST /internal/ai/solutions/generate (triggerType=UPLOAD)
         AI-->>BE: 200 OK (solutionCards, aiInsight)
         BE->>DB: SOLUTION_BUNDLE 저장
         Note over BE,AI: 매일 00:00 — 전일 실적 조회 후 solutions/generate 재호출(SCHEDULED)
-    else 3개월 미만 (INSUFFICIENT_HISTORY)
-        Note over BE,AI: solutions/generate 생략
+    else 이력 부족 (INSUFFICIENT_HISTORY)
+        Note over BE,AI: solutions/generate 생략 · 챗봇 차단
     end
 
     opt dataDays 14일 이상
@@ -130,7 +140,7 @@ sequenceDiagram
 
 1. Client가 매출을 업로드하면 Backend가 사용자 인증과 매장 소유권을 검증한 뒤 AI Server에 내부 API를 호출한다.
 2. 예측은 업로드 시 1회만 호출되고, 결과가 DB에 저장된 뒤로는 조회만 이뤄진다.
-3. 솔루션 생성은 `dailySales`가 3개월 이상인 매장에 한해 업로드 직후 1회 + 매일 00:00 재호출된다. 이때 Backend는 전일(작일) 00:00:00~23:59:59 매출 실적을 조회해 예측 모델 출력과 함께 전달한다. 3개월 미만이면 이 호출 자체를 생략한다.
+3. 솔루션 생성은 이력 조건(3.3절)을 충족한 매장에 한해 업로드 직후 1회 + 매일 00:00 재호출된다. 이때 Backend는 전일(작일) 00:00:00~23:59:59 매출 실적을 조회해 예측 모델 출력과 함께 전달한다. 이력 조건을 못 채우면 이 호출 자체를 생략하고 챗봇도 차단한다.
 4. 매출분석 인사이트는 예측 이력과 무관하게, 실측 집계의 `dataDays`가 14일 이상이면 업로드 시점마다 생성된다. 매일 재호출하지 않고 다음 업로드 전까지 그대로 재사용한다.
 5. AI Server가 생성한 예측·솔루션·인사이트 결과를 Backend가 저장한 뒤 FE 전용 API로 가공해 제공한다.
 6. Client의 챗봇 질의는 Backend를 거쳐 AI Server(`chat/messages`)로 전달된다. AI Server는 전달받은 컨텍스트만으로 답변이 부족하면 Backend의 조회 툴 6종을 직접 호출해 지표를 확인한다.
@@ -210,12 +220,13 @@ X-Internal-Api-Key: <service_token>
 | 항목 | 내용 |
 |---|---|
 | 채택 모델 | **Ridge (alpha=12)** — `OneHotEncoder(dow)` + `StandardScaler` + `Ridge` |
-| 예측 방식 | **30일 direct 예측** — lag 피처 배제(재귀형 예측의 오차 누적을 원천 차단). D+30이 가장 낮은 오차(30일 평균이 단일일 변동을 상쇄) |
+| 예측 방식 | **35일 direct 예측** — lag 피처 배제(재귀형 예측의 오차 누적을 원천 차단). 35일 전부 예측 시작 달의 직전 달 집계로 피처를 고정한다(3.3절) |
 | 피처 (7종, 전부 예측 시점에 이미 확정된 값만 사용) | `dow`, `is_weekend`, `day_of_month`, `is_holiday`(`holidays.KR`), `prev_month_mean`, `prev_month_dow_mean`, `prev_growth` |
-| 출력 | 일별 매출액(amount) 30일치. **시간대·메뉴별 예측 없음** |
-| 학습 최소 행 수 | 60행(기술적 하한). 단, 제품 정책상 `dailySales` 3개월 미만은 애초에 요청을 받지 않음(3.3절) |
+| 예측 대상 | 일별 **메뉴 매출**(비메뉴 제외) 35일치. **시간대·메뉴별 예측 없음** |
+| 학습 데이터 | 누적 전체 `dailySales`. 업로드마다 재학습한다 |
+| 이력 조건 | 시작 달의 직전 두 달 완전 + 학습 행 60행 이상(첫 데이터 월 제외) — 3.3절 |
 | 추론 비용 | 1초 미만, CPU만으로 충분 — 병목은 모델이 아니라 데이터 전달·전처리 구간 |
-| 서비스 흐름 | 월 1회 업로드 시 재학습 → 30일 예측을 DB에 저장 / 조회 요청 시엔 재계산 없이 DB 조회만 |
+| 서비스 흐름 | 업로드 시 재학습 → 35일 예측을 DB에 저장 / 조회 요청 시엔 재계산 없이 DB 조회만 |
 
 #### 📥 요청
 
@@ -223,21 +234,21 @@ X-Internal-Api-Key: <service_token>
 |---|---|---|---|
 | `storeId` | int | O | 매장 ID |
 | `uploadId` | int | O | 이번 업로드 건 ID |
-| `targetMonth` | string (`YYYY-MM`) | O | 예측 대상 월. `dailySales`보다 미래 |
-| `dailySales` | array | O | 누적 전체 일별 매출 집계 배열. **최소 3개월** |
+| `forecastStartDate` | string (`YYYY-MM-DD`) | O | 예측 시작일. `dailySales`의 마지막 날짜 + 1일이어야 한다(다르면 `422`) |
+| `dailySales` | array | O | 누적 전체 일별 메뉴 매출 집계. 날짜 오름차순·연속(3.3절) |
 | `dailySales[].date` | string (`YYYY-MM-DD`) | O | 매출 발생일 (자정 기준 `calendar_date` — POS 화면과 대조 가능하도록 통일) |
-| `dailySales[].amount` | int (원) | O | 해당일 매출 합계 |
-| `dailySales[].orderCnt` | int | O | 해당일 주문 건수. 현재 모델 피처로는 미사용 — 추후 피처 확장 대비 스키마에 유지 |
+| `dailySales[].amount` | int (원) | O | 해당일 메뉴 매출(`menu_net_amount`) |
+| `dailySales[].orderCnt` | int | O | 해당일 유효 주문 수. 현재 모델 피처로는 미사용 — 추후 피처 확장 대비 스키마에 유지 |
 
 ```json
 {
   "storeId": 1024,
   "uploadId": 583,
-  "targetMonth": "2026-08",
+  "forecastStartDate": "2026-09-01",
   "dailySales": [
-    { "date": "2026-05-01", "amount": 1216650, "orderCnt": 42 },
-    { "date": "2026-05-02", "amount": 1043870, "orderCnt": 38 },
-    { "date": "2026-07-31", "amount": 1147101, "orderCnt": 45 }
+    { "date": "2025-12-08", "amount": 887700, "orderCnt": 69 },
+    { "date": "2026-08-30", "amount": 1503200, "orderCnt": 118 },
+    { "date": "2026-08-31", "amount": 1412000, "orderCnt": 104 }
   ]
 }
 ```
@@ -247,64 +258,65 @@ X-Internal-Api-Key: <service_token>
 | 필드 | 타입 | 산출 방식 | 설명 |
 |---|---|---|---|
 | `status` | string | — | `SUCCESS` / `INSUFFICIENT_HISTORY` |
-| `targetMonth` | string | 요청값 그대로 | 예측 대상 월 |
-| `predictions[]` | array | Ridge 모델 추론 결과 | 대상 월 일별 예측, 최대 31건 |
+| `forecastStartDate` | string | 요청값 그대로 | 예측 시작일 |
+| `forecastEndDate` | string | 시작일 + 34일 | 예측 종료일 |
+| `horizonDays` | int | 고정 | `35` |
+| `predictions[]` | array | Ridge 모델 추론 결과 | **35건** |
 | `predictions[].date` | string | — | 예측 대상일 |
-| `predictions[].predictedAmount` | int | Ridge 추론값 | 해당일 예측 매출액(원) |
+| `predictions[].predictedAmount` | int | Ridge 추론값 | 해당일 예측 메뉴 매출(원) |
 | `predictions[].isHoliday` | boolean | `holidays.KR` 판정 | (v2) 해당 예측일의 공휴일 여부. Backend는 이 값을 `SALES_PREDICTION`에 함께 저장해두고, `solutions/generate` 호출 시 `context.isHoliday`에 그대로 재사용한다(판정 소스 이원화 방지) |
-| `monthlyTotal.predictedAmount` | int | `predictions[].predictedAmount` 합계 | 월간 예상 매출 |
-| `monthlyTotal.vsPrevMonth` | float | `(당월 예측합 − 전월 실측합) / 전월 실측합` | 전월 대비 증감율. 점주 최대 관심 지표 |
-| `dowAverage[]` | array | `predictions[]`를 요일별로 그룹핑해 평균 | 7개 항목 |
-| `dowAverage[].dow` | string | — | `MON`~`SUN` |
-| `dowAverage[].predictedAmount` | int | 해당 요일 예측값 평균 | 일별보다 오차가 상쇄돼 신뢰도가 높음(집계 단위가 커질수록 오차 상쇄 — 모델 자체가 D+30 최저 오차인 것과 같은 원리) |
 | `modelVersion` | string | — | `ridge_v1` |
 
 ```json
 {
   "status": "SUCCESS",
-  "targetMonth": "2026-08",
+  "forecastStartDate": "2026-09-01",
+  "forecastEndDate": "2026-10-05",
+  "horizonDays": 35,
   "predictions": [
-    { "date": "2026-08-01", "predictedAmount": 1180000,  "isHoliday": false },
-    { "date": "2026-08-02", "predictedAmount": 1920000,  "isHoliday": false }
-  ],
-  "monthlyTotal": {
-    "predictedAmount": 37200000,
-    "vsPrevMonth": -0.05
-  },
-  "dowAverage": [
-    { "dow": "MON", "predictedAmount": 1070000 },
-    { "dow": "TUE", "predictedAmount": 1010000 },
-    { "dow": "SAT", "predictedAmount": 1910000 }
+    { "date": "2026-09-01", "predictedAmount": 1180000, "isHoliday": false },
+    { "date": "2026-10-05", "predictedAmount": 1240000, "isHoliday": false }
   ],
   "modelVersion": "ridge_v1"
 }
 ```
 
+**월 합계·요일 평균은 AI가 계산하지 않는다.** 저장된 일별 예측을 Backend 분석 모듈이 집계한다.
+- 35일 예측은 두 달에 걸치고, 다음 업로드 때 겹치는 4~7일이 새 예측으로 교체된다. AI가 한 번 계산해 넘긴 합계는 그 시점에 낡으므로, **저장된 일별 값에서 매번 다시 집계해야 화면과 DB가 일치**한다.
+- 전월 대비 증감률에 필요한 전월 실측 합계도 Backend의 일별 집계 테이블에 있다.
+- 3단계 모듈 책임(집계는 BE 분석 모듈, AI는 계산 결과만 반환)과도 맞는다.
+
+#### 예측 기간 겹침 처리
+
+업로드마다 35일이 새로 내려가므로 직전 예측과 최대 7일이 겹친다(예: 8/31까지 업로드 → 9/1\~10/5, 9/30까지 업로드 → 10/1\~11/4). **같은 날짜는 최신 업로드의 예측으로 교체**한다.
+
+또 예측 시작일은 업로드 날짜가 아니라 데이터 마지막 날 + 1일이므로, 늦게 업로드하면 이미 지난 날짜의 예측이 함께 내려간다(10/3에 9월 데이터 업로드 → 10/1\~10/2 포함). **저장은 그대로 하고 화면·솔루션에서는 오늘 이후 날짜만 사용**한다.
 
 #### 이력 부족 시 (200, `INSUFFICIENT_HISTORY`)
 
-| dailySales 기간 | 동작 |
+| 조건 | 동작 |
 |---|---|
-| 3개월 이상 | 정상 예측 |
-| 3개월 미만 | 예측 불가. `status: "INSUFFICIENT_HISTORY"`, `predictions: []` |
+| 시작 달의 직전 두 달 완전 + 학습 행 60행 이상 | 정상 예측 |
+| 둘 중 하나라도 미충족 | 예측 불가. `status: "INSUFFICIENT_HISTORY"`, `predictions: []` |
 
 ```json
 {
   "status": "INSUFFICIENT_HISTORY",
-  "targetMonth": "2026-08",
-  "requiredMonths": 3,
-  "providedMonths": 1,
+  "forecastStartDate": "2026-03-01",
+  "incompleteMonths": [],
+  "requiredTrainingRows": 60,
+  "providedTrainingRows": 59,
   "predictions": []
 }
 ```
 
-첫 업로드에 3개월 미만 데이터만 포함되면 이 경로를 탄다(과거 데이터를 3개월 이상 한 번에 올리면 첫 업로드부터 정상 예측이 가능하다). Backend는 이 응답을 받으면 `solutions/generate` 호출을 생략하고(3.3절), 매출분석 화면용 `insights/generate`(7.3절)만 호출한다.
+첫 업로드에 이력이 모자라면 이 경로를 탄다(과거 데이터를 충분히 한 번에 올리면 첫 업로드부터 정상 예측이 가능하다). Backend는 이 응답을 받으면 `solutions/generate` 호출과 챗봇 사용을 차단하고(3.3절), 매출분석 화면용 `insights/generate`(7.3절)만 호출한다.
 
 #### ⚠️ 오류 응답
 
 | 상태코드 | 상황 | 재시도 | 최종 실패 처리 |
 |---|---|---|---|
-| `422` | 필수 데이터 누락 / 형식 오류 | 재시도 안 함(재시도해도 동일하게 실패) | 즉시 실패 처리 → Backend가 재업로드 유도 |
+| `422` | 필수 데이터 누락 / 형식 오류 / `forecastStartDate`가 `dailySales` 마지막 날짜 + 1일이 아님 / `dailySales` 날짜 누락·중복·역순 | 재시도 안 함(재시도해도 동일하게 실패) | 즉시 실패 처리 → Backend가 재업로드 유도 |
 | `500` | 예측 처리 중 오류 | 1~2회 재시도 | 재시도 소진 시 "서버 처리 실패"로 Backend에 반환 |
 | `504` | 예측 처리 시간 초과 | 1~2회 재시도 | 재시도 소진 시 "분석 엔진 오류"로 Backend에 반환 |
 
