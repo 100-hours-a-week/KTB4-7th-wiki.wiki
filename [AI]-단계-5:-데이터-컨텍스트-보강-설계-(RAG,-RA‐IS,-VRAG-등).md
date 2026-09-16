@@ -15,7 +15,7 @@ flowchart TB
     AG -->|매출 관련| T1["구조화 조회<br/>툴 5종"]
     AG -->|리뷰 관련| T2["get_review_summary<br/>+ 관련 리뷰 검색"]
 
-    T1 --> DB[("집계 테이블<br/>sales_daily_summaries / sales_hourly_summaries<br/>daily_category(⚠️미정의) / sales_forecasts")]
+    T1 --> DB[("집계 테이블<br/>sales_daily_summaries / sales_hourly_summaries<br/>daily_category / sales_forecasts")]
     T2 --> VS[("리뷰 저장소<br/>원문 + 임베딩")]
 
     DB --> CTX["컨텍스트 조립"]
