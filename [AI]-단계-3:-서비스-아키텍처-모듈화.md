@@ -33,7 +33,6 @@ flowchart TB
         AGG[("집계 테이블<br/>sales_daily_summaries<br/>sales_hourly_summaries")]
         PREDDB[("sales_forecasts")]
         SOLDB[("solution_bundles<br/>saved_solutions")]
-        CACHE[("Redis<br/>prompt 캐시")]
     end
 
     FE --> GW
@@ -48,8 +47,6 @@ flowchart TB
     ANL <-->|"solutions/generate<br/>업로드 직후 + 매일 00:00"| SOL
     ANL --> SOLDB
     CHAT -->|"툴 호출 6종"| ANL
-    SOL <--> CACHE
-    CHAT <--> CACHE
 ```
 
 ---
@@ -145,7 +142,7 @@ flowchart LR
 | 저장 스냅샷 | `saved_solutions`는 생성 시점의 `modelVersion`, `promptVersion`, `evidence`를 함께 저장해 사후 추적 가능 |
 | 인증 | 서버 간 `X-Internal-Api-Key` (mTLS 전환 검토 중). LLM API 키는 AI 서버에만 보관하고 클라이언트에 노출하지 않는다 |
 | 권한 | `storeId` 소유권을 BE에서 검증한 뒤 AI를 호출한다. AI는 전달받은 `storeId` 범위만 조회한다 |
-| DB 접근 | AI 서버는 서비스 DB(`sales_forecasts`·`solution_bundles` 등)에 직접 접근하지 않는다. `forecast/batch`·`solutions/generate` 결과는 분석 모듈(BE)이 받아 저장하며, AI 서버는 DB 자격증명을 갖지 않는다. 단, Redis 프롬프트 캐시는 소유권·감사 대상이 아닌 AI 자체 성능 캐시로 예외로 둔다 |
+| DB 접근 | AI 서버는 서비스 DB(`sales_forecasts`·`solution_bundles` 등)에 직접 접근하지 않는다. `forecast/batch`·`solutions/generate` 결과는 분석 모듈(BE)이 받아 저장하며, AI 서버는 DB 자격증명을 갖지 않는다. 프롬프트 캐싱은 Claude API 가 제공하는 기능(`cache_control`)을 쓰므로 별도 캐시 저장소를 두지 않는다 — 클라우드 V2 설계도 캐시 계층을 도입하지 않기로 했다 |
 
 ---
 
