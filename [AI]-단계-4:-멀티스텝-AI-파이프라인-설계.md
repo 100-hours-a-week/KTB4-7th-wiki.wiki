@@ -294,13 +294,3 @@ save_messages(user_id, [user_msg, result["messages"][-1]])
 5. **툴 계층이 재사용된다.** 챗봇 툴 6종은 BE 분석 모듈의 조회 API이며,
    매출분석 화면도 같은 API를 쓴다. 화면 수치와 챗봇 답변 수치가
    구조적으로 일치한다.
-
----
-
-## 8. 미확정 항목
-
-- [ ] `forecast/batch` 요청 body를 `dailySales` 집계 배열로 변경 (1단계 명세 수정)
-- [ ] 예측 배치 전 구간 실측 후 동기 호출 유지 여부 확정
-- [ ] 솔루션 생성 실패 시 전일 솔루션 유지 정책 화면설계서 반영
-- [ ] `history` 절단 기준(N값)과 대화 이력 보관 기간
-- [ ] `get_category_breakdown`이 참조하는 `daily_category`/`daily_item`은 ERD·요구사항 분석서 어디에도 대응 테이블이 없음(요구사항은 "메뉴별 성과 분석"만 명시, ERD SALES 도메인은 메뉴 단위 `menu_analysis_results`만 존재) — 카테고리 단위 분석이 MVP 범위에 포함되는지부터 BE와 확인 필요
