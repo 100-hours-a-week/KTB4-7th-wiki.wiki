@@ -207,7 +207,7 @@ flowchart LR
 | 툴 | 반환 | 참조 테이블 |
 | --- | --- | --- |
 | `get_sales_summary` | 기간 매출·전기 대비 증감 | `sales_daily_summaries` |
-| `get_category_breakdown` | 카테고리·상품별 기여도 | `daily_category`, `daily_item` (⚠️ ERD 미정의 — 8장 참고) |
+| `get_category_breakdown` | 카테고리·상품별 기여도 | `daily_category`, `daily_item` |
 | `get_hourly_profile` | 요일 × 시간 매출 분포 | `sales_hourly_summaries` |
 | `get_forecast` | 저장된 일별 예측 | `sales_forecasts` |
 | `get_profit` | 고정비 반영 순이익 | `sales_daily_summaries` + `store_cost_items` |
@@ -246,7 +246,7 @@ save_messages(user_id, [user_msg, result["messages"][-1]])
 | 구분 | 선택 | 이유 |
 | --- | --- | --- |
 | 예측 모델 | **Ridge (scikit-learn)** | 176행 규모에서 Prophet·TimesFM-3와 정확도 대등하면서 학습+추론 14ms. 계수 해석이 가능해 솔루션 근거로 재사용 |
-| LLM | **Claude Sonnet 4.5 (API)** | 하드 게이트(JSON·숫자정합·툴선택)는 로컬 qwen3-14b와 동급이나, LLM-as-judge 품질 점수는 Claude가 압도적 우위(8단계 §3). v1 규모(사용자 30명)에서는 이 품질 격차에 더해 비용(19~94배)·GPU 가동률(2%) 문제까지 겹쳐 API를 채택(2단계 §6.5 참고) |
+| LLM | **Claude Sonnet 4.5 (API)** | 하드 게이트(JSON·숫자정합·툴선택)는 로컬 qwen3-14b와 동급이나, LLM-as-judge 품질 점수는 Claude가 압도적 우위(8단계 3). v1 규모(사용자 30명)에서는 이 품질 격차에 더해 비용(19~94배)·GPU 가동률(2%) 문제까지 겹쳐 API를 채택(2단계 6.5 참고) |
 | 에이전트 | **LangGraph** | 툴 실패 시 폴백과 스텝별 토큰·지연 관측이 표준화되어 성능 측정에 그대로 활용 |
 | 스트리밍 | **SSE** | 총 생성 시간은 줄지 않지만 체감 지연(TTFB)을 크게 낮춤. 답변이 최대 1,000토큰으로 길어 효과가 큼 |
 | 데이터 프레임 | pandas | 176행 규모에서 별도 최적화 불필요 |
