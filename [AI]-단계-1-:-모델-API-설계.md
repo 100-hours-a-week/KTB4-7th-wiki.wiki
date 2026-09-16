@@ -219,9 +219,9 @@ X-Internal-Api-Key: <service_token>
 
 | 항목 | 내용 |
 |---|---|
-| 채택 모델 | **Ridge (alpha=12)** — `OneHotEncoder(dow)` + `StandardScaler` + `Ridge` |
+| 채택 모델 | **Ridge (alpha=5)** — `OneHotEncoder(dow)` + `StandardScaler` + `Ridge` |
 | 예측 방식 | **35일 direct 예측** — lag 피처 배제(재귀형 예측의 오차 누적을 원천 차단). 35일 전부 예측 시작 달의 직전 달 집계로 피처를 고정한다(3.3절) |
-| 피처 (7종, 전부 예측 시점에 이미 확정된 값만 사용) | `dow`, `is_weekend`, `day_of_month`, `is_holiday`(`holidays.KR`), `prev_month_mean`, `prev_month_dow_mean`, `prev_growth` |
+| 피처 (7종, 전부 예측 시점에 이미 확정된 값만 사용) | `dow`, `is_offday`(주말 ∪ 공휴일), `is_holiday_weekday`(주말과 겹치지 않는 공휴일), `day_of_month`, `prev_month_mean`, `prev_month_dow_mean`, `prev_growth` — 주말·공휴일을 각각 플래그로 두면 겹치는 날이 이중 계상된다(단계2 §5.11) |
 | 예측 대상 | 일별 **메뉴 매출**(비메뉴 제외) 35일치. **시간대·메뉴별 예측 없음** |
 | 학습 데이터 | 누적 전체 `dailySales`. 업로드마다 재학습한다 |
 | 이력 조건 | 시작 달의 직전 두 달 완전 + 학습 행 60행 이상(첫 데이터 월 제외) — 3.3절 |
@@ -265,7 +265,7 @@ X-Internal-Api-Key: <service_token>
 | `predictions[].date` | string | — | 예측 대상일 |
 | `predictions[].predictedAmount` | int | Ridge 추론값 | 해당일 예측 메뉴 매출(원) |
 | `predictions[].isHoliday` | boolean | `holidays.KR` 판정 | (v2) 해당 예측일의 공휴일 여부. Backend는 이 값을 `SALES_PREDICTION`에 함께 저장해두고, `solutions/generate` 호출 시 `context.isHoliday`에 그대로 재사용한다(판정 소스 이원화 방지) |
-| `modelVersion` | string | — | `ridge_v1` |
+| `modelVersion` | string | — | `ridge_v2` |
 
 ```json
 {
@@ -277,7 +277,7 @@ X-Internal-Api-Key: <service_token>
     { "date": "2026-09-01", "predictedAmount": 1180000, "isHoliday": false },
     { "date": "2026-10-05", "predictedAmount": 1240000, "isHoliday": false }
   ],
-  "modelVersion": "ridge_v1"
+  "modelVersion": "ridge_v2"
 }
 ```
 
