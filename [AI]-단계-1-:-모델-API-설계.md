@@ -23,7 +23,7 @@
 | 업로드 시 35일 예측 | 예측은 배치 계산, 업로드 시 **1회만** 호출(`forecast/batch`). 마지막 데이터 다음 날부터 35일을 예측한다. 예측 종료일은 예측이 시작되는 달의 일수에 따라 달라지므로(31일 달 → 다음 달 4일, 30일 달 → 5일, 2월 → 3월 7일), Backend는 고정 일정이 아니라 **저장된 예측 종료일 기준**으로 업로드를 안내한다 — 시작 달 말일에 1회 안내하고, 다음 날부터 매일 08:00에 업로드 여부를 판단해 예측이 끊기기 전에 새 데이터를 받는다. 요청 시 재계산 없이 DB 조회만 |
 | 매일 00:00 전일 실적 기반 솔루션 재생성 | `solutions/generate`를 업로드 직후(`UPLOAD`) + 매일 00:00(`SCHEDULED`) 재호출. 전일 00:00:00~23:59:59 실적 + 예측 모델 출력을 함께 전달. v2부터 날씨·공휴일 등 매일 바뀌는 외부 요인을 반영하기 위해 이 주기를 유지한다 |
 | 신규/데이터 부족 매장 대응 | 이력 조건(3.3절)을 못 채우면 임의 추정 없이 `INSUFFICIENT_HISTORY`로 명시 반환하고, `solutions/generate`도 함께 생략한다(3.3절). 이 구간의 공백은 매출분석 인사이트가 메운다 |
-| 매출분석 화면 AI 인사이트 | `insights/generate`로 관찰형 인사이트 생성(AN-01 ③ "AI가 발견했어요"). 실측 집계만 입력받아 forecast 이력과 무관하게 동작하며, 최소 표본(14일) 기준만 넘으면 신규 매장도 첫 업로드부터 이용 가능 |
+| 매출분석 화면 AI 인사이트 | `sales-insights`로 관찰형 인사이트 생성(AN-01 ③ "AI가 발견했어요"). 실측 집계만 입력받아 forecast 이력과 무관하게 동작하며, 최소 표본(14일) 기준만 넘으면 신규 매장도 첫 업로드부터 이용 가능 |
 | 실시간 챗봇 질의응답 | SSE 토큰 스트리밍(`chat/messages`), 세션 없이 사용자당 대화 이력 하나 |
 | 모델·프롬프트 교체 시 Backend 영향 최소화 | Backend는 계산된 값만 소비, AI 내부 모델 교체는 이 계약 안에서 흡수(`modelVersion` 필드로만 드러남) |
 | 장애 격리 | AI 서버 별도 EC2, Backend SG에서만 인바운드 허용 |
@@ -62,7 +62,7 @@
 - **피처 기준 고정** — 35일 전부 **예측 시작일이 속한 달의 직전 달** 집계로 `prev_month_mean`·`prev_month_dow_mean`·`prev_growth`를 채운다. 예측값을 다시 피처로 되먹이지 않는다(재귀 예측 금지).
   - 실측 검증(샘플 176일, 4개 시점): 다음 달로 넘어가는 구간에서 이 방식이 MAPE 12.11%로, 그 달 예측 평균을 전월 값으로 이어 붙이는 방식(19.04%)보다 낮았다. 최근 30일 이동 평균으로 기준을 바꾸는 안도 비교했으나 4개 시점 통합 13.26%로 현행(12.63%)보다 나빠 채택하지 않았다.
 - 이력이 부족하면 임의 추정값을 만들지 않고 `INSUFFICIENT_HISTORY` 상태로 명시 반환한다. Backend는 이 상태를 받으면 `solutions/generate` 호출과 챗봇 사용을 모두 차단한다(7.2·7.3절 참고) — 솔루션 카드는 관찰에 더해 **행동을 처방**하므로, 표본이 얇은 구간에서 잘못된 처방을 내보내는 위험이 순수 관찰보다 크다.
-- 이 구간의 사용자 공백은 `insights/generate`(7.3절)가 메운다. 이 API는 forecast 이력과 무관하게, 실측 집계만으로 동작하는 **자체 최소 기준(14일)**을 따로 둔다 — 두 기준이 다른 이유는 "모델 학습 요구사항"(forecast)과 "패턴 판단에 필요한 최소 표본"(insights)이 서로 다른 문제이기 때문이다.
+- 이 구간의 사용자 공백은 `sales-insights`(7.3절)가 메운다. 이 API는 forecast 이력과 무관하게, 실측 집계만으로 동작하는 **자체 최소 기준(14일)**을 따로 둔다 — 두 기준이 다른 이유는 "모델 학습 요구사항"(forecast)과 "패턴 판단에 필요한 최소 표본"(insights)이 서로 다른 문제이기 때문이다.
 
 ---
 
@@ -70,12 +70,12 @@
 
 | 엔드포인트 | 메서드 | 기능 | 버전 |
 |---|---|---|---|
-| `/internal/ai/forecast/batch` | POST | 마지막 데이터 다음 날부터 35일 일별 매출 예측 일괄 생성 (업로드 시 1회, 이력 조건 충족 매장만) | v1 |
-| `/internal/ai/solutions/generate` | POST | 오늘의 솔루션 카드 최대 3장 + 인사이트 생성 (업로드 직후 + 매일 00:00, `dailySales` 3개월 이상만) | v1 |
-| `/internal/ai/insights/generate` | POST | 매출분석 화면용 관찰형 인사이트 최대 3건 생성 (업로드 시점마다, `dataDays` 14일 이상) | v1 |
-| `/internal/ai/chat/messages` | POST | 챗봇 질문 답변 생성 (SSE 스트리밍) | v1 |
-| `/internal/ai/menu-recognition` | POST | 메뉴판 사진에서 이름·가격 인식 | v2 |
-| `/internal/ai/reviews/summarize` | POST | 리뷰 감성 요약 배치 생성 | v3 |
+| `/internal/v1/ai/forecast/batch` | POST | 마지막 데이터 다음 날부터 35일 일별 매출 예측 일괄 생성 (업로드 시 1회, 이력 조건 충족 매장만) | v1 |
+| `/internal/v1/ai/solutions/generate` | POST | 오늘의 솔루션 카드 최대 3장 + 인사이트 생성 (업로드 직후 + 매일 00:00, `dailySales` 3개월 이상만) | v1 |
+| `/internal/v1/ai/sales-insights` | POST | 매출분석 화면용 관찰형 인사이트 최대 3건 생성 (업로드 시점마다, 누적 실측 14일 이상) | v1 |
+| `/internal/v1/ai/chat/messages` | POST | 챗봇 질문 답변 생성 (SSE 스트리밍) | v1 |
+| `/internal/v1/ai/menu-recognition` | POST | 메뉴판 사진에서 이름·가격 인식 | v2 |
+| `/internal/v1/ai/reviews/summarize` | POST | 리뷰 감성 요약 배치 생성 | v3 |
 
 ### AI → BE API (챗봇 에이전트 툴)
 
@@ -102,12 +102,12 @@ sequenceDiagram
     participant DB as DB
 
     FE->>BE: 매출 업로드(UP-01)
-    BE->>AI: POST /internal/ai/forecast/batch (dailySales, forecastStartDate)
+    BE->>AI: POST /internal/v1/ai/forecast/batch (dailySales, forecastStartDate)
     AI-->>BE: 200 OK (predictions 35건) 또는 INSUFFICIENT_HISTORY
     BE->>DB: SALES_PREDICTION 저장
 
     alt 이력 조건 충족
-        BE->>AI: POST /internal/ai/solutions/generate (triggerType=UPLOAD)
+        BE->>AI: POST /internal/v1/ai/solutions/generate (triggerType=UPLOAD)
         AI-->>BE: 200 OK (solutionCards, aiInsight)
         BE->>DB: SOLUTION_BUNDLE 저장
         Note over BE,AI: 매일 00:00 — 전일 실적 조회 후 solutions/generate 재호출(SCHEDULED)
@@ -115,8 +115,8 @@ sequenceDiagram
         Note over BE,AI: solutions/generate 생략 · 챗봇 차단
     end
 
-    opt dataDays 14일 이상
-        BE->>AI: POST /internal/ai/insights/generate (실측 집계만)
+    opt 누적 실측 14일 이상
+        BE->>AI: POST /internal/v1/ai/sales-insights (실측 집계만)
         AI-->>BE: 200 OK (insights)
         BE->>DB: 인사이트 저장
         Note over BE,AI: 다음 업로드 전까지 재사용 — 매일 재호출하지 않음
@@ -127,7 +127,7 @@ sequenceDiagram
 
     Note over FE,AI: 챗봇 질의응답
     FE->>BE: 챗봇 질문 전송
-    BE->>AI: POST /internal/ai/chat/messages (question, context)
+    BE->>AI: POST /internal/v1/ai/chat/messages (question, context)
 
     opt 컨텍스트만으로 답변 불가
         AI->>BE: GET /internal/v1/sales/... (툴 6종 중 필요한 것 호출)
@@ -141,7 +141,7 @@ sequenceDiagram
 1. Client가 매출을 업로드하면 Backend가 사용자 인증과 매장 소유권을 검증한 뒤 AI Server에 내부 API를 호출한다.
 2. 예측은 업로드 시 1회만 호출되고, 결과가 DB에 저장된 뒤로는 조회만 이뤄진다.
 3. 솔루션 생성은 이력 조건(3.3절)을 충족한 매장에 한해 업로드 직후 1회 + 매일 00:00 재호출된다. 이때 Backend는 전일(작일) 00:00:00~23:59:59 매출 실적을 조회해 예측 모델 출력과 함께 전달한다. 이력 조건을 못 채우면 이 호출 자체를 생략하고 챗봇도 차단한다.
-4. 매출분석 인사이트는 예측 이력과 무관하게, 실측 집계의 `dataDays`가 14일 이상이면 업로드 시점마다 생성된다. 매일 재호출하지 않고 다음 업로드 전까지 그대로 재사용한다.
+4. 매출분석 인사이트는 예측 이력과 무관하게, 누적 실측이 14일 이상이면 업로드 시점마다 생성된다. 매일 재호출하지 않고 다음 업로드 전까지 그대로 재사용한다.
 5. AI Server가 생성한 예측·솔루션·인사이트 결과를 Backend가 저장한 뒤 FE 전용 API로 가공해 제공한다.
 6. Client의 챗봇 질의는 Backend를 거쳐 AI Server(`chat/messages`)로 전달된다. AI Server는 전달받은 컨텍스트만으로 답변이 부족하면 Backend의 조회 툴 6종을 직접 호출해 지표를 확인한다.
 7. AI Server가 생성한 답변은 토큰 단위로 스트리밍되며, Backend는 이를 그대로 Client에 중계한다.
@@ -157,63 +157,64 @@ sequenceDiagram
 | 배치 위치 | 별도 EC2 (Backend와 분리, 장애 격리 목적) |
 | 인바운드 허용 | Backend 보안그룹에서만 허용 — AI 서버는 외부에 노출되지 않음 |
 | Content-Type | `application/json` (SSE 응답만 `text/event-stream`) |
-| 인증 헤더 | `X-Internal-Api-Key: <서버간 인증키>` — mTLS 대비 확정 필요(9장 참고) |
+| 앱 레벨 인증 | **없음** — 인바운드를 Backend 보안그룹으로만 제한한다(2026-09-16 팀 확정). AI → Backend 툴 호출에 쓰는 `X-Internal-Api-Key` 는 그대로 유지한다 |
 | 성공 상태 | `200` |
-| 실패 상태 | `400`, `401`, `403`, `422`, `429`, `500`, `502`, `504` |
+| 실패 상태 | `422`, `500`, `502`, `504` (챗봇 데이터 부족만 `403`) |
 
 ### 6.2 인증 및 인가
 
-Backend → AI Server 호출은 내부 서비스 간 통신으로 한정한다.
+Backend → AI Server 호출은 내부 서비스 간 통신으로 한정하며, **경계는 보안그룹이다.**
 
-```http
-X-Internal-Api-Key: <service_token>
-```
-
+- AI 서버는 앱 레벨 인증을 두지 않는다. 인바운드를 Backend 인스턴스에서만 허용하므로 애플리케이션이 한 번 더 검증할 실익이 없다(2026-09-16 팀 확정).
 - Backend가 사용자 인증과 매장 접근 권한을 먼저 검증한다.
-- AI Server는 사용자 로그인 토큰을 받지도, 해석하지도 않는다. 허용된 Backend 요청인지만 검증한다.
+- AI Server는 사용자 로그인 토큰을 받지도, 해석하지도 않는다.
 - 사용자 권한 정책은 Backend에 집중해 두 서비스에서 권한 로직이 중복·불일치하는 것을 방지한다.
+- 반대 방향(AI → Backend 조회 툴)은 Backend 가 `X-Internal-Api-Key` 를 검증한다.
 
 ### 6.3 공통 성공 응답 형식
 
-모든 응답은 최상위에 `success`(boolean)를 포함한다. 성공 시 `success: true` + 엔드포인트별 `status`(도메인 상태, 있는 경우만) + 데이터, 실패 시 `success: false` + `error` 객체(6.4절). 상세 형식은 7장 각 절 참고.
+성공 데이터는 전부 `data` 안에 넣고, 최상위에는 `message` 와 업무 상태(`status`)만 둔다.
+
+```json
+{ "message": "안내 문구", "data": { } }
+```
+
+`status` 는 **업무 상태 구분이 필요한 응답에만** 붙인다(`COMPLETED`·`INSUFFICIENT_DATA`·`EMPTY`·`FAILED` 등). 정상 처리만 있는 응답에는 넣지 않는다 — 예측 성공 응답에 `status` 가 없는 이유다.
 
 ### 6.4 공통 오류 응답 형식
 
 ```json
-{
-  "success": false,
-  "error": {
-    "code": "VALIDATION_ERROR",
-    "message": "요청 필드가 스키마와 일치하지 않습니다.",
-    "traceId": "b213ceca-c231-4f10-bff5-cc67b4737213"
-  }
-}
+{ "message": "사용자에게 보여줄 한글 안내 문구", "data": null }
+```
+
+클라이언트가 분기해야 하면 `failReason` 같은 부가 필드를 함께 내린다.
+
+```json
+{ "message": "예측에 필요한 매출 이력이 부족합니다.", "failReason": "INSUFFICIENT_HISTORY", "data": null }
 ```
 
 | HTTP 상태 | 의미 |
 |---|---|
-| `400` | 잘못된 요청 (JSON 형식 오류) |
-| `401` | 서비스 토큰 누락 또는 검증 실패 |
-| `403` | 허용되지 않은 호출 주체 |
-| `422` | 필수 필드 누락 / 값 형식 오류 / 비즈니스 로직상 처리 불가(예: 컨텍스트 구성에 필요한 데이터 없음) |
-| `429` | 처리 동시성 또는 LLM API 호출 제한 초과 |
+| `403` | 데이터 부족으로 챗봇 이용 불가(7.4절) |
+| `422` | 필수 필드 누락 / 값 형식 오류 / 도메인 검증 실패 |
 | `500` | AI 서버 내부 오류 |
 | `502` | 모델 공급자(Claude API 등) 호출 실패 |
 | `504` | 처리 시간 초과 |
 
-`traceId`는 장애 추적용으로 모든 오류 응답에 포함한다.
+별도의 숫자·영문 `errorCode` 체계와 `traceId` 는 두지 않는다. HTTP 상태 + `message` 조합으로 충분하다고 판단했다.
 
 ### 6.5 필드 규칙
 
 - 모든 JSON 필드는 `camelCase`를 쓴다.
 - 숫자 ID(`storeId`, `uploadId`, `salesAnalysisId` 등)는 안전한 양의 정수를 쓴다.
-- 정의되지 않은 요청 필드는 허용하지 않는다(스키마 외 필드가 오면 `422`).
+- **정의되지 않은 요청 필드는 무시한다.** Backend 와 AI 가 따로 배포되므로, 한쪽이 필드를 먼저 추가해도 다른 쪽이 `422` 로 막지 않아야 배포 순서에 묶이지 않는다.
+- **금액·개수는 정수, 비율·증감률은 소수다.** 62% 는 `0.62` 로 주고받는다. 금액을 실수로 두면 Backend 가 일별 값을 월 합계로 집계할 때 오차가 쌓이므로 원 단위 정수를 유지한다.
 
 ---
 
 ## 7. 상세 API 명세
 
-### 7.1 매출 예측 배치 — `POST /internal/ai/forecast/batch`
+### 7.1 매출 예측 배치 — `POST /internal/v1/ai/forecast/batch`
 
 #### 모델 근거
 
@@ -234,6 +235,7 @@ X-Internal-Api-Key: <service_token>
 |---|---|---|---|
 | `storeId` | int | O | 매장 ID |
 | `uploadId` | int | O | 이번 업로드 건 ID |
+| `analysisRunId` | int | O | Backend 분석 실행 ID(`analysis_runs.id`). AI 는 예측에 쓰지 않고 추적용으로만 받는다 |
 | `forecastStartDate` | string (`YYYY-MM-DD`) | O | 예측 시작일. `dailySales`의 마지막 날짜 + 1일이어야 한다(다르면 `422`) |
 | `dailySales` | array | O | 누적 전체 일별 메뉴 매출 집계. 날짜 오름차순·연속(3.3절) |
 | `dailySales[].date` | string (`YYYY-MM-DD`) | O | 매출 발생일 (자정 기준 `calendar_date` — POS 화면과 대조 가능하도록 통일) |
@@ -244,6 +246,7 @@ X-Internal-Api-Key: <service_token>
 {
   "storeId": 1024,
   "uploadId": 583,
+  "analysisRunId": 902,
   "forecastStartDate": "2026-09-01",
   "dailySales": [
     { "date": "2025-12-08", "amount": 887700, "orderCnt": 69 },
@@ -257,29 +260,33 @@ X-Internal-Api-Key: <service_token>
 
 | 필드 | 타입 | 산출 방식 | 설명 |
 |---|---|---|---|
-| `status` | string | — | `SUCCESS` / `INSUFFICIENT_HISTORY` |
-| `forecastStartDate` | string | 요청값 그대로 | 예측 시작일 |
-| `forecastEndDate` | string | 시작일 + 34일 | 예측 종료일 |
-| `horizonDays` | int | 고정 | `35` |
-| `predictions[]` | array | Ridge 모델 추론 결과 | **35건** |
-| `predictions[].date` | string | — | 예측 대상일 |
-| `predictions[].predictedAmount` | int | Ridge 추론값 | 해당일 예측 메뉴 매출(원) |
-| `predictions[].isHoliday` | boolean | `holidays.KR` 판정 | (v2) 해당 예측일의 공휴일 여부. Backend는 이 값을 `SALES_PREDICTION`에 함께 저장해두고, `solutions/generate` 호출 시 `context.isHoliday`에 그대로 재사용한다(판정 소스 이원화 방지) |
-| `modelVersion` | string | — | `ridge_v2` |
+| `message` | string | 고정 | 안내 문구 |
+| `data.forecastStartDate` | string | 요청값 그대로 | 예측 시작일 |
+| `data.forecastEndDate` | string | 시작일 + 34일 | 예측 종료일 |
+| `data.horizonDays` | int | 고정 | `35` |
+| `data.predictions[]` | array | Ridge 모델 추론 결과 | **35건** |
+| `data.predictions[].targetDate` | string | — | 예측 대상일 |
+| `data.predictions[].predictedSalesAmount` | int (원) | Ridge 추론값을 반올림 | 해당일 예측 메뉴 매출. **정수** — ERD `sales_forecasts.predicted_sales_amount` 가 `BIGINT UNSIGNED` 다 |
+| `data.predictions[].modelVersion` | string | — | `ridge-2026-09-16`. 항목별로 내린다(ERD 가 행 단위로 저장) |
+
+정상 응답에는 `status` 를 넣지 않는다(6.3절). `basisDate`·`storeId`·`generatedAt` 도 내리지 않는다 — Backend 가 저장할 때 채우는 값이다.
 
 ```json
 {
-  "status": "SUCCESS",
-  "forecastStartDate": "2026-09-01",
-  "forecastEndDate": "2026-10-05",
-  "horizonDays": 35,
-  "predictions": [
-    { "date": "2026-09-01", "predictedAmount": 1180000, "isHoliday": false },
-    { "date": "2026-10-05", "predictedAmount": 1240000, "isHoliday": false }
-  ],
-  "modelVersion": "ridge_v2"
+  "message": "예측을 생성했습니다.",
+  "data": {
+    "forecastStartDate": "2026-09-01",
+    "forecastEndDate": "2026-10-05",
+    "horizonDays": 35,
+    "predictions": [
+      { "targetDate": "2026-09-01", "predictedSalesAmount": 1180000, "modelVersion": "ridge-2026-09-16" },
+      { "targetDate": "2026-10-05", "predictedSalesAmount": 1240000, "modelVersion": "ridge-2026-09-16" }
+    ]
+  }
 }
 ```
+
+**공휴일 여부(`isHoliday`)는 내리지 않는다.** Release 1 범위가 아니다 — 모델은 내부적으로 `is_offday`·`is_holiday_weekday` 로 쓰지만 응답에 노출하지 않는다.
 
 **월 합계·요일 평균은 AI가 계산하지 않는다.** 저장된 일별 예측을 Backend 분석 모듈이 집계한다.
 - 35일 예측은 두 달에 걸치고, 다음 업로드 때 겹치는 4~7일이 새 예측으로 교체된다. AI가 한 번 계산해 넘긴 합계는 그 시점에 낡으므로, **저장된 일별 값에서 매번 다시 집계해야 화면과 DB가 일치**한다.
@@ -297,20 +304,26 @@ X-Internal-Api-Key: <service_token>
 | 조건 | 동작 |
 |---|---|
 | 시작 달의 직전 두 달 완전 + 학습 행 60행 이상 | 정상 예측 |
-| 둘 중 하나라도 미충족 | 예측 불가. `status: "INSUFFICIENT_HISTORY"`, `predictions: []` |
+| 둘 중 하나라도 미충족 | 예측 불가. `200` + `status: "INSUFFICIENT_DATA"` |
+
+요청 자체는 정상이므로 `422` 가 아니라 **업무 상태로 구분**한다(6.3절). 사유는 `data.missingData` 배열에 담는다.
 
 ```json
 {
-  "status": "INSUFFICIENT_HISTORY",
-  "forecastStartDate": "2026-03-01",
-  "incompleteMonths": [],
-  "requiredTrainingRows": 60,
-  "providedTrainingRows": 59,
-  "predictions": []
+  "message": "예측에 필요한 매출 이력이 부족합니다.",
+  "status": "INSUFFICIENT_DATA",
+  "data": {
+    "missingData": ["INSUFFICIENT_HISTORY"],
+    "incompleteMonths": [],
+    "requiredTrainingRows": 60,
+    "providedTrainingRows": 59
+  }
 }
 ```
 
-첫 업로드에 이력이 모자라면 이 경로를 탄다(과거 데이터를 충분히 한 번에 올리면 첫 업로드부터 정상 예측이 가능하다). Backend는 이 응답을 받으면 `solutions/generate` 호출과 챗봇 사용을 차단하고(3.3절), 매출분석 화면용 `insights/generate`(7.3절)만 호출한다.
+`incompleteMonths`·`requiredTrainingRows`·`providedTrainingRows` 는 확장 필드다. 완전월 2개와 학습 60행은 **AND 조건**이라, `missingData` 만으로는 어느 쪽에 걸렸는지 Backend 가 알 수 없다.
+
+첫 업로드에 이력이 모자라면 이 경로를 탄다(과거 데이터를 충분히 한 번에 올리면 첫 업로드부터 정상 예측이 가능하다). Backend는 이 응답을 받으면 `solutions/generate` 호출과 챗봇 사용을 차단하고(3.3절), 매출분석 화면용 `sales-insights`(7.3절)만 호출한다.
 
 #### ⚠️ 오류 응답
 
@@ -322,11 +335,11 @@ X-Internal-Api-Key: <service_token>
 
 ---
 
-### 7.2 솔루션 생성 — `POST /internal/ai/solutions/generate`
+### 7.2 솔루션 생성 — `POST /internal/v1/ai/solutions/generate`
 
 원본 거래 데이터가 아니라 Backend가 미리 계산한 지표만 전달한다(환각 방지, 입력 토큰 절감). v1의 생성 모델은 **Claude API**(`claude-sonnet-4-5` — 실측 검증한 버전)를 쓴다. v2에서 로컬 vLLM(qwen3-14b 등)으로 전환을 검토 중이나 이 계약 자체는 바뀌지 않는다.
 
-**`dailySales` 3개월 미만 매장은 이 API를 호출하지 않는다(3.3절).** 매출분석 화면용 관찰형 인사이트는 `insights/generate`(7.3절)가 별도로 제공한다.
+**`dailySales` 3개월 미만 매장은 이 API를 호출하지 않는다(3.3절).** 매출분석 화면용 관찰형 인사이트는 `sales-insights`(7.3절)가 별도로 제공한다.
 
 **트리거별 데이터 기준**
 
@@ -343,15 +356,10 @@ X-Internal-Api-Key: <service_token>
 | `salesAnalysisId` | int | O | Backend가 이번 분석을 저장한 `sales_analyses.id` — 추적용 참조키 |
 | `targetDate` | string (`YYYY-MM-DD`) | O | 솔루션 생성 대상 날짜 |
 | `triggerType` | string | O | `UPLOAD` / `SCHEDULED` |
-| `context` | object | O | 오늘 맥락(달력 사실만, 매출 집계는 `metrics`가 담당) |
-| `context.dayOfWeek` | string | O | `MON`~`SUN` |
-| `context.isWeekend` | boolean | O | 주말 여부. Ridge 모델의 `is_weekend` 피처가 지배적 요인으로 확인된 것과 같은 이유로, LLM에도 명시 전달(날짜 문자열에서 요일을 유추시키지 않음) |
-| `context.isHoliday` | boolean | X (v2) | 공휴일 여부. **v1 미포함.** v2에서 추가 시 예측 모델(`holidays.KR`) 판정과 동일 소스를 쓰거나, forecast/batch 응답에 노출된 값을 그대로 재사용해 Backend·AI 판정이 어긋나지 않도록 한다 |
-| `context.dataBasisPeriod` | string (`YYYY-MM-DD`) | O | `metrics`가 어느 날짜 실적을 기준으로 계산됐는지. `SCHEDULED`면 전일 날짜 |
 | `metrics` | object | O | Backend 분석 모듈이 계산한 지표 묶음 |
-| `metrics.salesSummary` | object | O | `dataBasisPeriod` 하루 기준 매출 요약 |
+| `metrics.salesSummary` | object | O | 기준일 하루 매출 요약 |
 | `metrics.salesSummary.netSales` | int | O | 해당일 순매출(원) |
-| `metrics.salesSummary.vsPrevPeriod` | float | O | 전일 대비 증감율 |
+| `metrics.salesSummary.vsPrevPeriod` | float | O | 전일 대비 증감율(소수, 6.5절) |
 | `metrics.predictedSalesToday` | int | X | `targetDate` 예측 매출(원). `targetDate`가 저장된 예측 구간을 벗어난 경우(예: 새 업로드 전 월 경계) 이 필드가 없음. `dailySales` 3개월 미만 매장은 애초에 이 API를 호출하지 않으므로 이 사유로는 발생하지 않는다(3.3절) |
 | `metrics.hourlyProfile[]` | array | O | 시간대별 매출 분포 |
 | `metrics.hourlyProfile[].dayType` | string | O | `WEEKDAY` / `WEEKEND` — 이 매장은 주말과 평일의 시간대 패턴이 크게 달라(주말 특정 시간대가 평일 대비 수 배) 구분 없이 평균하면 카드 근거가 틀어짐 |
@@ -369,14 +377,6 @@ X-Internal-Api-Key: <service_token>
   "salesAnalysisId": 771,
   "targetDate": "2026-08-31",
   "triggerType": "SCHEDULED",
-
-  "context": {
-    "dayOfWeek": "MON",
-    "isWeekend": false,
-    "isHoliday": false,
-    "dataBasisPeriod": "2026-08-30"
-  },
-
   "metrics": {
     "salesSummary": { "netSales": 1183600, "vsPrevPeriod": -0.12 },
     "predictedSalesToday": 1250000,
@@ -396,40 +396,37 @@ X-Internal-Api-Key: <service_token>
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `status` | string | `SUCCESS` |
-| `targetDate` | string | 요청값 그대로 |
-| `solutionCards[]` | array | **최대 3개**(제품 정책 확정 사항) |
-| `solutionCards[].rank` | int | 우선순위 1~3 |
-| `solutionCards[].title` | string | 요약 제목(한 줄) |
-| `solutionCards[].evidence` | object | 근거 지표(구조화) — Backend가 FE용 문장으로 가공 |
-| `solutionCards[].evidence.metric` | string | 근거로 쓴 지표 종류 (`hourly_contribution` 등) |
-| `solutionCards[].evidence.dayType` | string | 시간대 근거일 때 `WEEKDAY`/`WEEKEND` |
-| `solutionCards[].evidence.period` | string | 근거 구간(예: `"14-17"`) |
-| `solutionCards[].evidence.value` | number | 근거 수치 |
-| `solutionCards[].detailContent` | string | 상세 내용. **최대 1000자**(제품 정책 확정 — 초과분은 이 응답 단계에서 이미 잘려 있어야 함) |
-| `aiInsight` | string | 한 줄 인사이트 |
-| `modelVersion` | string | `claude-sonnet-4-5` |
-| `promptVersion` | string | 프롬프트 버전 |
+| `message` | string | 안내 문구 |
+| `data.solutionCards[]` | array | **최대 3개**(제품 정책 확정 사항) |
+| `data.solutionCards[].rankNo` | int | 표시 순서 1~3 (ERD `solutions.rank_no`) |
+| `data.solutionCards[].title` | string | 카드 제목(한 줄) |
+| `data.solutionCards[].summaryText` | string | 목록에 표시할 요약 |
+| `data.solutionCards[].detailText` | string | 상세 내용. **최대 1000자**(항목별 기준) |
+| `data.modelVersion` | string | `claude-sonnet-4-5` |
+| `data.promptVersion` | string | 프롬프트 버전 |
 
 ```json
 {
-  "status": "SUCCESS",
-  "targetDate": "2026-08-31",
-  "solutionCards": [
-    {
-      "rank": 1,
-      "title": "평일 14~17시 프로모션 진행",
-      "evidence": { "metric": "hourly_contribution", "dayType": "WEEKDAY", "period": "14-17", "value": 30000 },
-      "detailContent": "오후 비피크 시간대 방문 유도를 위해..."
-    }
-  ],
-  "aiInsight": "이번 달 매출은 지난달 대비 12% 감소했습니다.",
-  "modelVersion": "claude-sonnet-4-5",
-  "promptVersion": "v3"
+  "message": "솔루션을 생성했습니다.",
+  "data": {
+    "solutionCards": [
+      {
+        "rankNo": 1,
+        "title": "평일 14~17시 프로모션 진행",
+        "summaryText": "비피크 시간대 방문을 늘리는 할인을 제안합니다.",
+        "detailText": "오후 비피크 시간대 방문 유도를 위해..."
+      }
+    ],
+    "modelVersion": "claude-sonnet-4-5",
+    "promptVersion": "v2"
+  }
 }
 ```
 
-`solutionId`·`bundleId`는 이 응답에 없다 — Backend가 저장할 때 부여하는 DB PK이며, AI 서버는 상태 없는(stateless) 계산만 담당한다.
+**`evidence` 와 `aiInsight` 는 내리지 않는다.**
+
+- `evidence` — 초기 설계는 AI 가 `{metric, period, value}` 구조화 객체를 주고 Backend 가 화면 문장으로 가공하는 구조였다. 확정 계약에서는 AI 응답에서 빠졌고, ERD `solutions` 테이블에도 컬럼이 없다. SOL-01-01 화면의 "근거" 문장은 **Backend 가 분석 지표에서 직접 만든다**(9장 미확정 항목).
+- `aiInsight` — 매출분석 인사이트는 7.3절의 별도 엔드포인트가 담당한다. 솔루션과 인사이트는 **LLM 을 각각 1회씩** 호출한다.
 
 #### ⚠️ 오류 응답
 
@@ -442,7 +439,7 @@ X-Internal-Api-Key: <service_token>
 
 ---
 
-### 7.3 매출분석 인사이트 — `POST /internal/ai/insights/generate`
+### 7.3 매출분석 인사이트 — `POST /internal/v1/ai/sales-insights`
 
 매출분석 화면(AN-01 ③ "AI가 발견했어요")에 노출할 **관찰형 인사이트**를 생성한다. 실측 집계만 입력받으며 예측값은 쓰지 않는다 — 따라서 `forecast/batch`의 3개월 게이트와 무관하게 동작한다.
 
@@ -455,41 +452,53 @@ X-Internal-Api-Key: <service_token>
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | `storeId` | int | O | 매장 ID |
-| `uploadId` | int | O | 이번 업로드 건 ID(재호출 시점 식별용) |
-| `dataDays` | int | O | 누적 실측 데이터가 존재하는 일수. 최소 기준 판정에 사용 |
-| `metrics` | object | O | Backend 분석 모듈이 계산한 실측 집계(7.2절 `metrics`와 동일 구조, `predictedSalesToday`·`reviewSummary` 제외) |
+| `salesAnalysisId` | int | O | 근거가 된 `sales_analyses.id` |
+| `targetMonth` | string (`YYYY-MM`) | O | 인사이트를 노출할 월 |
+| `triggerType` | string | O | `UPLOAD`(업로드 후 최초 생성) / `RETRY`(생성 실패 후 재시도). 00:00 정기 갱신은 하지 않으므로 `SCHEDULED` 는 쓰지 않는다 |
+| `metrics` | object | O | Backend 분석 모듈이 계산한 실측 집계(7.2절 `metrics` 와 동일 구조, `predictedSalesToday`·`reviewSummary` 제외) |
+| `maxInsightCount` | int | O | 최대 생성 개수. 화면이 불릿 3개까지 표시하므로 `3` |
 
 #### 📤 응답 (200)
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `status` | string | `SUCCESS` / `INSUFFICIENT_DATA` |
-| `insights[]` | array | **최대 3건**. `dataDays`가 기준 미달이면 빈 배열 |
-| `insights[].text` | string | 관찰 문장(한 줄) |
-| `insights[].evidence` | object | 근거 지표 — 7.2절 `solutionCards[].evidence`와 동일 구조 |
-| `modelVersion` | string | `claude-sonnet-4-5` |
-| `promptVersion` | string | 프롬프트 버전 |
+| `message` | string | 안내 문구 |
+| `status` | string | `COMPLETED` / `INSUFFICIENT_DATA` |
+| `data.targetMonth` | string | 요청값 그대로 |
+| `data.insights[]` | array | **문자열 배열, 1~3건.** ERD `sales_ai_insights.insights` 가 JSON 배열이다 |
+
+근거(`evidence`)는 내리지 않는다 — ERD 에 저장할 컬럼이 없다(9장 미확정 항목).
 
 ```json
 {
-  "status": "SUCCESS",
-  "insights": [
-    {
-      "text": "최근 화요일 매출이 3주 연속 감소하고 있어요.",
-      "evidence": { "metric": "dow_trend", "period": "TUE", "value": -0.184 }
-    }
-  ],
-  "modelVersion": "claude-sonnet-4-5",
-  "promptVersion": "v1"
+  "message": "매출 AI 인사이트를 생성했습니다.",
+  "status": "COMPLETED",
+  "data": {
+    "targetMonth": "2026-05",
+    "insights": [
+      "최근 화요일 매출이 3주 연속 감소하고 있어요.",
+      "오후 3~5시는 다른 시간대보다 매출이 낮아요."
+    ]
+  }
+}
+```
+
+데이터가 모자라면 예측과 같은 패턴으로 `200` + 업무 상태를 쓴다.
+
+```json
+{
+  "message": "AI 인사이트에 필요한 데이터가 부족합니다.",
+  "status": "INSUFFICIENT_DATA",
+  "data": { "missingData": ["SALES_DATA"] }
 }
 ```
 
 #### 데이터 최소 기준
 
-| `dataDays` | 동작 |
+| 누적 실측 일수 | 동작 |
 |---|---|
 | 14일 이상 | 정상 생성 |
-| 14일 미만 | `status: "INSUFFICIENT_DATA"`, `insights: []` — **LLM을 호출하지 않는다**(코드단 판정) |
+| 14일 미만 | Backend 가 이 API 를 호출하지 않는다. 호출되더라도 `status: "INSUFFICIENT_DATA"` 로 응답하며 **LLM 을 호출하지 않는다**(코드단 판정) |
 
 표본이 얇으면 우연한 변동을 패턴으로 단정할 위험이 있어, 예측 모델(forecast/batch)의 3개월 기준과는 별개의 자체 기준을 둔다. 지표별 세부 기준(카테고리별·시간대별 최소 표본 등)은 9장 참고.
 
@@ -504,14 +513,14 @@ X-Internal-Api-Key: <service_token>
 
 ---
 
-### 7.4 챗봇 답변 — `POST /internal/ai/chat/messages`
+### 7.4 챗봇 답변 — `POST /internal/v1/ai/chat/messages`
 
 #### 📥 요청
 
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | `userId` / `storeId` | int | O | 사용자·매장 ID |
-| `question` | string | O | 사용자 질문 원문. **최대 300토큰**(제품 정책 확정) |
+| `question` | string | O | 사용자 질문 원문. **공백 제외 1~300자**(Backend 가 이미 검증하므로 AI 는 재검증하지 않는다) |
 | `history` | array | X | 최근 대화 이력(세션 개념 없음, 사용자당 이력 하나) |
 | `context` | object | O | 진입 화면에서 전달된 솔루션 컨텍스트 |
 | `context.type` | string | O | `SOLUTION_SUMMARY`(SOL-01) / `SOLUTION_DETAIL`(SOL-02) / `SAVED_SOLUTION`(SOL-04) |
@@ -531,29 +540,32 @@ X-Internal-Api-Key: <service_token>
 
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `answerChunk` | string | 토큰 단위 답변 조각 |
-| `evidence` | object 또는 `null` | 해당 조각의 근거 지표(있을 때만) |
+| `event` | string | 이벤트 종류. 답변 조각은 `answerChunk` |
+| `data.content` | string | 답변 조각 |
+| `data.evidence` | object 또는 `null` | 해당 조각의 근거 지표(있을 때만). 서버가 산출한 값과 일치해야 한다 |
 
 ```
-data: {"answerChunk":"오늘 솔루션은 오후 14~17시 매출이","evidence":null}
-data: {"answerChunk":" 다른 시간대보다 낮아서 나온 거예요.","evidence":{"metric":"hourly_contribution","period":"14-17","value":30000}}
+data: {"event":"answerChunk","data":{"content":"오늘 솔루션은 오후 14~17시 매출이","evidence":null}}
+data: {"event":"answerChunk","data":{"content":" 다른 시간대보다 낮아서 나온 거예요.","evidence":{"metric":"hourly_contribution","period":"14-17","value":30000}}}
 data: [DONE]
 ```
 
-답변은 **최대 1000토큰 미만**으로 생성한다(제품 정책 확정). 컨텍스트만으로 부족하면 LangGraph 기반 단일 에이전트가 AI→Backend 조회 툴 6종을 직접 호출해 지표를 조회한 뒤 답변한다. 추천 질문·대화 이력 저장은 Backend 책임이며 AI 서버는 순수 답변 생성만 담당한다.
+종료 시그널은 `data: [DONE]` 을 유지한다. JSON 이 아니므로 **파싱 전에 먼저 확인**해야 한다.
+
+답변은 **최대 1000토큰 미만**으로 생성한다(제품 정책 확정). 컨텍스트만으로 부족하면 LangGraph 기반 단일 에이전트가 AI→Backend 조회 툴을 직접 호출해 지표를 조회한 뒤 답변한다(v1 MVP 는 4종). 추천 질문·대화 이력 저장은 Backend 책임이며 AI 서버는 순수 답변 생성만 담당한다.
 
 #### ⚠️ 오류 응답
 
 | 상태코드 | 상황 |
 |---|---|
-| `400` | 질문 형식 오류 |
-| `422` | 매출 데이터가 없어 컨텍스트 구성 불가 |
+| `403` | 매출 이력 부족으로 챗봇 이용 불가(`missingData: ["INSUFFICIENT_HISTORY"]`). 예측·인사이트는 `422`·`200` 인데 챗봇만 `403` 인 것은 Backend 판단 영역으로 남겨두었다 |
+| `422` | 필수 필드 누락 / 형식 오류 |
 | `502` | 모델 공급자 호출 실패 |
 | `504` | 응답 생성 시간 초과 |
 | `500` | 답변 생성 실패 |
 
 
-### 7.5 메뉴 사진 인식 — `POST /internal/ai/menu-recognition` (v2, 설계만·미착수)
+### 7.5 메뉴 사진 인식 — `POST /internal/v1/ai/menu-recognition` (v2, 설계만·미착수)
 
 📥 요청: `storeId`(필수), `image`(필수, 메뉴판 이미지)
 
@@ -566,7 +578,7 @@ data: [DONE]
 
 ---
 
-### 7.6 리뷰 요약 배치 — `POST /internal/ai/reviews/summarize` (v3, 설계만·미착수)
+### 7.6 리뷰 요약 배치 — `POST /internal/v1/ai/reviews/summarize` (v3, 설계만·미착수)
 
 📥 요청: `storeId`(필수), `reviews`(필수, 크롤링된 리뷰 원문 배열)
 
@@ -587,10 +599,10 @@ data: [DONE]
 | 책임 분리 | Backend는 인증·저장 정책에, AI Server는 계산에 집중. 저장 한도·삭제 정책이 바뀌어도 이 계약은 변하지 않음 |
 | 변경 용이성 | 예측 모델(Ridge→TimesFM-3), LLM(Claude API→로컬 vLLM) 교체 시 Backend·FE 계약 변경 최소화 — `modelVersion` 필드로만 드러남 |
 | 운영 안정성 | 배치성(예측·솔루션·인사이트)과 실시간성(챗봇) 워크로드를 같은 서버가 처리하지만 API 경계가 분리돼 있어 추후 서버 분리도 가능 |
-| 데이터 일관성 | `context`(달력 사실)와 `metrics`(매출 집계)를 분리해 LLM이 임의로 요일·공휴일을 추정하지 않도록 강제 |
-| 정확도 근거 추적 | `evidence` 구조화 + `traceId`로 "이 카드가 왜 나왔는지"를 숫자 단위까지 역추적 가능 |
+| 데이터 일관성 | LLM 에는 Backend 가 계산한 `metrics` 만 넘기고 요일·공휴일은 서비스가 `targetDate` 로 계산해 프롬프트에 넣는다. 모델이 달력을 추정하지 않는다 |
+| 정확도 근거 추적 | `modelVersion`·`promptVersion` 으로 "어떤 모델·프롬프트가 만든 카드인지" 역추적 가능. 숫자 단위 근거(`evidence`)는 확정 계약에서 Backend 책임으로 이동했다 |
 | 신규 매장 온보딩 | forecast·solutions는 3개월 게이트로 막혀도, insights는 14일 기준만 넘으면 첫 업로드부터 매출분석 화면에 관찰형 인사이트 제공 |
-| 보안 | AI 서버는 Backend SG에서만 접근 가능, 서비스 토큰으로만 인증. 사용자 토큰은 AI 서버에 도달하지 않음 |
+| 보안 | AI 서버는 Backend 보안그룹에서만 접근 가능. 사용자 토큰은 AI 서버에 도달하지 않음 |
 
 ---
 
@@ -598,9 +610,11 @@ data: [DONE]
 
 | # | 항목 | 임시값 | 영향 |
 |---|---|---|---|
-| 1 | 인증 헤더 방식 (`X-Internal-Api-Key` vs mTLS) | `X-Internal-Api-Key` | 서버간 통신 보안 수준 |
+| 1 | SOL-01-01 화면의 "근거" 문장을 무엇으로 만들지 | 미정 | AI 응답에 `evidence` 가 없고 ERD `solutions` 에도 컬럼이 없다. Backend 가 지표에서 생성하거나 화면에서 빼야 한다 |
 | 2 | v2 날씨 데이터를 `dailySales`에 포함할지 별도 필드로 받을지 | 검토중 | 예측 모델 확장 시 요청 스키마 변경 범위 |
-| 3 | `categoryBreakdown`/`hourlyProfile` `unit`·`aggregation` 명시 여부 | 미정 | `evidence.value`가 합계인지 평균인지 Backend가 대조 검증할 때 필요 |
+| 3 | `categoryBreakdown`/`hourlyProfile` `unit`·`aggregation` 명시 여부 | 미정 | 값이 합계인지 평균인지 Backend 가 대조 검증할 때 필요 |
+| 3-1 | ERD `sales_forecasts` 의 `UNIQUE (store_id, target_date, model_version)` | 그대로 | `model_version` 이 키에 있어 모델이 바뀌면 같은 날짜 예측이 교체되지 않고 쌓인다. 계약 설명("같은 날짜는 최신 업로드 예측으로 교체")과 충돌 |
+| 3-2 | 예측 신뢰구간(`lowerBound`/`upperBound`) 산출 방식 | 미산출 | 챗봇 예측 조회 툴 응답에는 정의돼 있으나 ERD 에 저장 컬럼이 없다 |
 | 4 | 챗봇 일별 질문 횟수 제한 | 미정 | 미확정 시 LLM 비용 통제·남용 방지 장치 없음 |
-| 5 | `insights/generate` 지표별 세부 최소 기준(`hourlyProfile`/`categoryBreakdown` 등) | 전체 14일 공통 | 지표마다 안정적으로 보이는 데 필요한 기간이 다를 수 있음(요일 패턴은 최소 2~3주 등) |
+| 5 | `sales-insights` 지표별 세부 최소 기준(`hourlyProfile`/`categoryBreakdown` 등) | 전체 14일 공통 | 지표마다 안정적으로 보이는 데 필요한 기간이 다를 수 있음(요일 패턴은 최소 2~3주 등) |
 | 6 | 매출분석 "직접 설정" 임의 기간의 인사이트 지원 여부 | v1 미지원 | 지원 시 조회당 LLM 호출이 필요해 표준 기간(오늘/이번주/이번달) 배치 방식과 다른 정책이 필요 |

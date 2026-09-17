@@ -104,11 +104,12 @@ flowchart LR
 
 | 엔드포인트 | 메서드 | 기능 | 버전 |
 |---|---|---|---|
-| `/internal/ai/forecast/batch` | POST | 그 달 일별 매출 예측 일괄 생성 (업로드 시 1회) | v1 |
-| `/internal/ai/solutions/generate` | POST | 오늘의 솔루션 카드 최대 3장 + 인사이트 생성 (업로드 직후 + 매일 00:00) | v1 |
-| `/internal/ai/chat/messages` | POST | 챗봇 질문 답변 생성 (SSE 스트리밍) | v1 |
-| `/internal/ai/menu-recognition` | POST | 메뉴판 사진에서 이름·가격 인식 | v2 |
-| `/internal/ai/reviews/summarize` | POST | 리뷰 감성 요약 배치 생성 | v3 |
+| `/internal/v1/ai/forecast/batch` | POST | 그 달 일별 매출 예측 일괄 생성 (업로드 시 1회) | v1 |
+| `/internal/v1/ai/solutions/generate` | POST | 오늘의 솔루션 카드 최대 3장 생성 (업로드 직후 + 매일 00:00) | v1 |
+| `/internal/v1/ai/sales-insights` | POST | 매출분석 화면용 인사이트 최대 3건 생성 (업로드 시점마다) | v1 |
+| `/internal/v1/ai/chat/messages` | POST | 챗봇 질문 답변 생성 (SSE 스트리밍) | v1 |
+| `/internal/v1/ai/menu-recognition` | POST | 메뉴판 사진에서 이름·가격 인식 | v2 |
+| `/internal/v1/ai/reviews/summarize` | POST | 리뷰 감성 요약 배치 생성 | v3 |
 
 **AI → BE (툴 6종)**
 
