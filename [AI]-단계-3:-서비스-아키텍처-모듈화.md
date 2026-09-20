@@ -17,7 +17,7 @@ flowchart TB
     subgraph Backend["백엔드 (BE)"]
         GW["API Gateway / BFF<br/>인증 · 라우팅"]
         ING["데이터 수집 모듈<br/>POS 업로드 · 검증 · 정규화"]
-        ANL["분석 모듈<br/>매출집계 · 고정비 · 순익<br/>AI 호출 오케스트레이션 · 툴 API 6종 제공"]
+        ANL["분석 모듈<br/>매출집계 · 고정비 · 순익<br/>AI 호출 오케스트레이션 · 툴 API 4종 제공(v1)"]
         SCH["스케줄러<br/>매일 00:00"]
     end
 
@@ -46,7 +46,7 @@ flowchart TB
     ANL --> PREDDB
     ANL <-->|"solutions/generate<br/>업로드 직후 + 매일 00:00"| SOL
     ANL --> SOLDB
-    CHAT -->|"툴 호출 6종"| ANL
+    CHAT -->|"툴 호출 4종(v1)"| ANL
 ```
 
 ---
@@ -56,10 +56,10 @@ flowchart TB
 | 모듈 | 책임 (domain) | 왜 이 경계로 분리했는가 |
 | --- | --- | --- |
 | **데이터 수집 모듈** (BE) | POS 파일 업로드·검증, 취소 건 소급 처리, 카테고리 정규화 | POS 벤더별 포맷이 계속 추가된다(토스 → OK POS → 기타). **어댑터 패턴**으로 파서만 교체 가능하도록 격리해, 신규 POS 지원 시 다른 모듈은 무변경이다 |
-| **분석 모듈** (BE) | 매출 집계, 고정비 반영 순익, 시간대별 기여이익, AI → BE 툴 6종 제공, **forecast/batch·solutions/generate 호출 및 결과 저장(sales_forecasts·solution_bundles)** | 결정론적 계산 영역이다. 회계 로직은 정확성이 생명이므로 확률적 생성과 물리적으로 분리한다. **매출분석 화면과 챗봇 툴이 이 모듈을 공유**해 로직 중복을 제거한다. **AI 호출과 DB 저장을 이 모듈 하나로 모아 쓰기 경로를 단일화**했다 — AI 서버는 계산 결과만 반환하고 서비스 DB에는 직접 접근하지 않는다 |
+| **분석 모듈** (BE) | 매출 집계, 고정비 반영 순익, 시간대별 기여이익, AI → BE 툴 4종(v1) 제공, **forecast/batch·solutions/generate 호출 및 결과 저장(sales_forecasts·solution_bundles)** | 결정론적 계산 영역이다. 회계 로직은 정확성이 생명이므로 확률적 생성과 물리적으로 분리한다. **매출분석 화면과 챗봇 툴이 이 모듈을 공유**해 로직 중복을 제거한다. **AI 호출과 DB 저장을 이 모듈 하나로 모아 쓰기 경로를 단일화**했다 — AI 서버는 계산 결과만 반환하고 서비스 DB에는 직접 접근하지 않는다 |
 | **예측 모듈** (AI) | 피처 생성, 모델 학습·추론, 월간 배치 예측(결과는 분석 모듈에 반환하며 직접 저장하지 않음) | 모델 롤백이 서비스 롤백을 유발해서는 안 된다. Python ML 스택 의존성도 BE에서 격리된다 |
 | **솔루션 모듈** (AI) | 프롬프트 조립, LLM 호출(카드 3장 + 인사이트, 1회 호출), 결과는 분석 모듈에 반환하며 직접 저장하지 않음 | **외부 API 의존 = 장애 격리 대상.** LLM API 장애 시에도 매출분석은 정상 동작해야 한다 |
-| **챗봇 모듈** (AI) | LangGraph 단일 에이전트 오케스트레이션, 툴 6종 호출 판단, SSE 스트리밍 | 배치성인 솔루션 모듈과 지연 특성이 다르다 — 챗봇은 사용자가 붙어 응답을 기다리는 **실시간 동기 요청**(30초 내), 솔루션 생성은 하루 몇 번 튀는 **배치 호출**(수초 허용)이다. 같은 "LLM 호출"이라도 트래픽 패턴·스케일링 정책이 달라 독립 모듈로 분리한다. |
+| **챗봇 모듈** (AI) | LangGraph 단일 에이전트 오케스트레이션, 툴 4종(v1) 호출 판단, SSE 스트리밍 | 배치성인 솔루션 모듈과 지연 특성이 다르다 — 챗봇은 사용자가 붙어 응답을 기다리는 **실시간 동기 요청**(30초 내), 솔루션 생성은 하루 몇 번 튀는 **배치 호출**(수초 허용)이다. 같은 "LLM 호출"이라도 트래픽 패턴·스케일링 정책이 달라 독립 모듈로 분리한다. |
 | **보조 모듈** (AI) | 메뉴 사진 인식(v2), 리뷰 감성 요약(v3) | 후속 버전 기능이라 v1 배포와 생명주기가 다르다. 같은 AI 서버 안에 두되 라우트를 분리해 v1 안정성에 영향을 주지 않는다 |
 
 ### 2.1 에이전트 구조 (챗봇 모듈 내부)
@@ -74,7 +74,7 @@ flowchart LR
     AG -->|tool_calls 없음| FIN([SSE 스트리밍 응답])
 ```
 
-`context`(오늘의 솔루션 상세보기)만으로 답할 수 있으면 툴을 부르지 않고 바로 응답한다. 부족할 때만 툴 6종을 호출한다.
+`context`(오늘의 솔루션 상세보기)만으로 답할 수 있으면 툴을 부르지 않고 바로 응답한다. 부족할 때만 툴 4종(v1 MVP)을 호출한다.
 
 **설계 원칙**
 
@@ -111,14 +111,14 @@ flowchart LR
 | `/internal/v1/ai/menu-recognition` | POST | 메뉴판 사진에서 이름·가격 인식 | v2 |
 | `/internal/v1/ai/reviews/summarize` | POST | 리뷰 감성 요약 배치 생성 | v3 |
 
-**AI → BE (툴 6종)**
+**AI → BE (툴 4종 활성 + 2종 예비)** — 순이익·리뷰는 원본 데이터를 만드는 BE 잡이 아직 없어 v2·v3로 미룸
 
 | 엔드포인트 | 메서드 | 기능 | 버전 |
 |---|---|---|---|
 | `/internal/v1/sales/summary` | GET | 기간 매출 요약·전기 대비 증감 | v1 |
 | `/internal/v1/sales/categories` | GET | 카테고리·상품별 기여도 | v1 |
-| `/internal/v1/sales/hourly-profile` | GET | 요일 × 시간 매출 분포 | v1 |
-| `/internal/v1/forecast` | GET | 저장된 일별 예측 조회 | v1 |
+| `/internal/v1/sales/hourly-profiles` | GET | 요일 × 시간 매출 분포 | v1 |
+| `/internal/v1/sales/forecasts` | GET | 저장된 일별 예측 조회 | v1 |
 | `/internal/v1/profit` | GET | 고정비 반영 순이익 | v2 |
 | `/internal/v1/reviews/summary` | GET | 저장된 리뷰 감성 요약 | v3 |
 
@@ -137,11 +137,11 @@ flowchart LR
 
 | 항목 | 내용 |
 | --- | --- |
-| 버저닝 | URL 경로(`/v1`) + 응답에 `modelVersion`, `promptVersion` 포함 |
+| 버저닝 | URL 경로(`/v1`) + 응답에 `modelVersion` 포함. 프롬프트 버전은 날짜형 `VERSION` 상수로 코드 내부에서만 관리하며 API로 노출하지 않는다 |
 | 계약 관리 | OpenAPI 스펙을 레포에 커밋, 스펙 우선 개발. 변경은 PR 리뷰 |
 | 하위 호환 | 필드 추가는 허용, 삭제·타입 변경은 버전 상향 |
-| 저장 스냅샷 | `saved_solutions`는 생성 시점의 `modelVersion`, `promptVersion`, `evidence`를 함께 저장해 사후 추적 가능 |
-| 인증 | 서버 간 `X-Internal-Api-Key` (mTLS 전환 검토 중). LLM API 키는 AI 서버에만 보관하고 클라이언트에 노출하지 않는다 |
+| 저장 스냅샷 | `saved_solutions`는 생성 시점의 `modelVersion`을 저장해 사후 추적 가능 (⚠️ `promptVersion`·`evidence`는 solutions/generate 응답에서 빠져 있어 함께 저장할 수 없음 — 저장 방식 재검토 필요) |
+| 인증 | 2026-09-16 팀 결정으로 앱 레벨 API 키 인증을 BE↔AI 양방향 모두 제거하고 보안그룹(네트워크) 경계로 대체했다(`X-Internal-Api-Key` 폐기). LLM API 키는 AI 서버에만 보관하고 클라이언트에 노출하지 않는다 |
 | 권한 | `storeId` 소유권을 BE에서 검증한 뒤 AI를 호출한다. AI는 전달받은 `storeId` 범위만 조회한다 |
 | DB 접근 | AI 서버는 서비스 DB(`sales_forecasts`·`solution_bundles` 등)에 직접 접근하지 않는다. `forecast/batch`·`solutions/generate` 결과는 분석 모듈(BE)이 받아 저장하며, AI 서버는 DB 자격증명을 갖지 않는다. 프롬프트 캐싱은 Claude API 가 제공하는 기능(`cache_control`)을 쓰므로 별도 캐시 저장소를 두지 않는다 — 클라우드 V2 설계도 캐시 계층을 도입하지 않기로 했다 |
 
