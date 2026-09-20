@@ -43,8 +43,8 @@
 
 | 기능 | 통신 방식 | 선택 이유 |
 |---|---|---|
-| 매출 예측 배치 | 동기 HTTP | 업로드 시 1회만 호출, 결과를 즉시 DB(`SALES_PREDICTION`)에 저장해야 함 |
-| 솔루션 생성 | 동기 HTTP | 업로드 직후·매일 00:00 트리거되는 짧은 계산, 응답을 즉시 `SOLUTION_BUNDLE`에 저장 |
+| 매출 예측 배치 | 동기 HTTP | 업로드 시 1회만 호출, 결과를 즉시 DB(`sales_forecasts`)에 저장해야 함 |
+| 솔루션 생성 | 동기 HTTP | 업로드 직후·매일 00:00 트리거되는 짧은 계산, 응답을 즉시 `solution_bundles`에 저장 |
 | 매출분석 인사이트 생성 | 동기 HTTP | 업로드(데이터 갱신) 시점에만 트리거되는 짧은 계산, 응답을 즉시 저장 후 다음 업로드까지 재사용 |
 | 챗봇 답변 | SSE 스트리밍 | 사용자가 기다리는 동안 토큰 단위로 즉시 보여줘야 함 |
 
@@ -71,7 +71,7 @@
 | 엔드포인트 | 메서드 | 기능 | 버전 |
 |---|---|---|---|
 | `/internal/v1/ai/forecast/batch` | POST | 마지막 데이터 다음 날부터 35일 일별 매출 예측 일괄 생성 (업로드 시 1회, 이력 조건 충족 매장만) | v1 |
-| `/internal/v1/ai/solutions/generate` | POST | 오늘의 솔루션 카드 최대 3장 + 인사이트 생성 (업로드 직후 + 매일 00:00, `dailySales` 3개월 이상만) | v1 |
+| `/internal/v1/ai/solutions/generate` | POST | 오늘의 솔루션 카드 최대 3장 생성 (업로드 직후 + 매일 00:00, 이력 조건 충족 매장만) | v1 |
 | `/internal/v1/ai/sales-insights` | POST | 매출분석 화면용 관찰형 인사이트 최대 3건 생성 (업로드 시점마다, 누적 실측 14일 이상) | v1 |
 | `/internal/v1/ai/chat/messages` | POST | 챗봇 질문 답변 생성 (SSE 스트리밍) | v1 |
 | `/internal/v1/ai/menu-recognition` | POST | 메뉴판 사진에서 이름·가격 인식 | v2 |
@@ -79,14 +79,14 @@
 
 ### AI → BE API (챗봇 에이전트 툴)
 
-챗봇이 답변 중 필요한 지표를 직접 조회하는 6개 툴. BE 분석 모듈의 사전 집계 테이블을 조회하며, 매출분석 화면과 계산 로직을 공유한다.
+챗봇이 답변 중 필요한 지표를 직접 조회하는 툴. **v1 MVP는 4종만 활성화**한다 — 순이익·리뷰는 원본 데이터를 만드는 BE 잡이 아직 없어 호출해도 항상 빈 값이라 v2·v3로 미룬다. BE 분석 모듈의 사전 집계 테이블을 조회하며, 매출분석 화면과 계산 로직을 공유한다.
 
 | 엔드포인트 | 메서드 | 기능 | 버전 |
 |---|---|---|---|
 | `/internal/v1/sales/summary` | GET | 기간 매출 요약·전기 대비 증감 | v1 |
 | `/internal/v1/sales/categories` | GET | 카테고리·상품별 기여도 | v1 |
-| `/internal/v1/sales/hourly-profile` | GET | 요일 × 시간 매출 분포 | v1 |
-| `/internal/v1/forecast` | GET | 저장된 일별 예측 조회 | v1 |
+| `/internal/v1/sales/hourly-profiles` | GET | 요일 × 시간 매출 분포 | v1 |
+| `/internal/v1/sales/forecasts` | GET | 저장된 일별 예측 조회 | v1 |
 | `/internal/v1/profit` | GET | 고정비 반영 순이익 | v2 |
 | `/internal/v1/reviews/summary` | GET | 저장된 리뷰 감성 요약 | v3 |
 
@@ -104,12 +104,12 @@ sequenceDiagram
     FE->>BE: 매출 업로드(UP-01)
     BE->>AI: POST /internal/v1/ai/forecast/batch (dailySales, forecastStartDate)
     AI-->>BE: 200 OK (predictions 35건) 또는 INSUFFICIENT_HISTORY
-    BE->>DB: SALES_PREDICTION 저장
+    BE->>DB: sales_forecasts 저장
 
     alt 이력 조건 충족
         BE->>AI: POST /internal/v1/ai/solutions/generate (triggerType=UPLOAD)
-        AI-->>BE: 200 OK (solutionCards, aiInsight)
-        BE->>DB: SOLUTION_BUNDLE 저장
+        AI-->>BE: 200 OK (solutionCards, modelVersion)
+        BE->>DB: solution_bundles 저장
         Note over BE,AI: 매일 00:00 — 전일 실적 조회 후 solutions/generate 재호출(SCHEDULED)
     else 이력 부족 (INSUFFICIENT_HISTORY)
         Note over BE,AI: solutions/generate 생략 · 챗봇 차단
@@ -130,7 +130,7 @@ sequenceDiagram
     BE->>AI: POST /internal/v1/ai/chat/messages (question, context)
 
     opt 컨텍스트만으로 답변 불가
-        AI->>BE: GET /internal/v1/sales/... (툴 6종 중 필요한 것 호출)
+        AI->>BE: GET /internal/v1/sales/... (툴 4종(v1 MVP) 중 필요한 것 호출)
         BE-->>AI: 지표 반환
     end
 
@@ -143,7 +143,7 @@ sequenceDiagram
 3. 솔루션 생성은 이력 조건(3.3절)을 충족한 매장에 한해 업로드 직후 1회 + 매일 00:00 재호출된다. 이때 Backend는 전일(작일) 00:00:00~23:59:59 매출 실적을 조회해 예측 모델 출력과 함께 전달한다. 이력 조건을 못 채우면 이 호출 자체를 생략하고 챗봇도 차단한다.
 4. 매출분석 인사이트는 예측 이력과 무관하게, 누적 실측이 14일 이상이면 업로드 시점마다 생성된다. 매일 재호출하지 않고 다음 업로드 전까지 그대로 재사용한다.
 5. AI Server가 생성한 예측·솔루션·인사이트 결과를 Backend가 저장한 뒤 FE 전용 API로 가공해 제공한다.
-6. Client의 챗봇 질의는 Backend를 거쳐 AI Server(`chat/messages`)로 전달된다. AI Server는 전달받은 컨텍스트만으로 답변이 부족하면 Backend의 조회 툴 6종을 직접 호출해 지표를 확인한다.
+6. Client의 챗봇 질의는 Backend를 거쳐 AI Server(`chat/messages`)로 전달된다. AI Server는 전달받은 컨텍스트만으로 답변이 부족하면 Backend의 조회 툴 4종(v1 MVP)을 직접 호출해 지표를 확인한다.
 7. AI Server가 생성한 답변은 토큰 단위로 스트리밍되며, Backend는 이를 그대로 Client에 중계한다.
 
 ---
@@ -157,19 +157,19 @@ sequenceDiagram
 | 배치 위치 | 별도 EC2 (Backend와 분리, 장애 격리 목적) |
 | 인바운드 허용 | Backend 보안그룹에서만 허용 — AI 서버는 외부에 노출되지 않음 |
 | Content-Type | `application/json` (SSE 응답만 `text/event-stream`) |
-| 앱 레벨 인증 | **없음** — 인바운드를 Backend 보안그룹으로만 제한한다(2026-09-16 팀 확정). AI → Backend 툴 호출에 쓰는 `X-Internal-Api-Key` 는 그대로 유지한다 |
+| 앱 레벨 인증 | **없음** — 양방향 모두. 인바운드를 보안그룹으로만 제한하며(2026-09-16 팀 확정), AI → Backend 툴 호출도 별도 `X-Internal-Api-Key` 없이 같은 네트워크 경계로 제어한다 |
 | 성공 상태 | `200` |
-| 실패 상태 | `422`, `500`, `502`, `504` (챗봇 데이터 부족만 `403`) |
+| 실패 상태 | `422`, `500`, `502`, `504` (챗봇 데이터 부족만 `403`, ⚠️ 다른 엔드포인트처럼 `200`+`INSUFFICIENT_DATA`로 통일하는 방향이 논의 중이나 아직 미확정·미구현) |
 
 ### 6.2 인증 및 인가
 
-Backend → AI Server 호출은 내부 서비스 간 통신으로 한정하며, **경계는 보안그룹이다.**
+BE ↔ AI 호출은 내부 서비스 간 통신으로 한정하며, **경계는 보안그룹이다.** 별도의 앱 레벨 API 키 인증은 양방향 모두 두지 않는다(2026-09-16 팀 확정, 인프라 네트워크 경계로 대체).
 
-- AI 서버는 앱 레벨 인증을 두지 않는다. 인바운드를 Backend 인스턴스에서만 허용하므로 애플리케이션이 한 번 더 검증할 실익이 없다(2026-09-16 팀 확정).
+- AI 서버는 앱 레벨 인증을 두지 않는다. 인바운드를 Backend 인스턴스에서만 허용하므로 애플리케이션이 한 번 더 검증할 실익이 없다.
 - Backend가 사용자 인증과 매장 접근 권한을 먼저 검증한다.
 - AI Server는 사용자 로그인 토큰을 받지도, 해석하지도 않는다.
 - 사용자 권한 정책은 Backend에 집중해 두 서비스에서 권한 로직이 중복·불일치하는 것을 방지한다.
-- 반대 방향(AI → Backend 조회 툴)은 Backend 가 `X-Internal-Api-Key` 를 검증한다.
+- 반대 방향(AI → Backend 조회 툴)도 마찬가지로 앱 레벨 키 검증 없이, 같은 네트워크 경계 안에서만 호출 가능하다.
 
 ### 6.3 공통 성공 응답 형식
 
@@ -195,7 +195,7 @@ Backend → AI Server 호출은 내부 서비스 간 통신으로 한정하며, 
 
 | HTTP 상태 | 의미 |
 |---|---|
-| `403` | 데이터 부족으로 챗봇 이용 불가(7.4절) |
+| `403` | 데이터 부족으로 챗봇 이용 불가(7.4절) (⚠️ `200`+`INSUFFICIENT_DATA` 통일 방향 논의 중 — 미확정) |
 | `422` | 필수 필드 누락 / 값 형식 오류 / 도메인 검증 실패 |
 | `500` | AI 서버 내부 오류 |
 | `502` | 모델 공급자(Claude API 등) 호출 실패 |
@@ -373,7 +373,7 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 
 원본 거래 데이터가 아니라 Backend가 미리 계산한 지표만 전달한다(환각 방지, 입력 토큰 절감). v1의 생성 모델은 **Claude API**(`claude-sonnet-4-5` — 실측 검증한 버전)를 쓴다. v2에서 로컬 vLLM(qwen3-14b 등)으로 전환을 검토 중이나 이 계약 자체는 바뀌지 않는다.
 
-**`dailySales` 3개월 미만 매장은 이 API를 호출하지 않는다(3.3절).** 매출분석 화면용 관찰형 인사이트는 `sales-insights`(7.3절)가 별도로 제공한다.
+**이력 조건(3.3절)을 충족하지 못한 매장은 이 API를 호출하지 않는다.** 매출분석 화면용 관찰형 인사이트는 `sales-insights`(7.3절)가 별도로 제공한다.
 
 **트리거별 데이터 기준**
 
@@ -394,7 +394,7 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 | `metrics.salesSummary` | object | O | 기준일 하루 매출 요약 |
 | `metrics.salesSummary.netSales` | int | O | 해당일 순매출(원) |
 | `metrics.salesSummary.vsPrevPeriod` | float | O | 전일 대비 증감율(소수, 6.5절) |
-| `metrics.predictedSalesToday` | int | X | `targetDate` 예측 매출(원). `targetDate`가 저장된 예측 구간을 벗어난 경우(예: 새 업로드 전 월 경계) 이 필드가 없음. `dailySales` 3개월 미만 매장은 애초에 이 API를 호출하지 않으므로 이 사유로는 발생하지 않는다(3.3절) |
+| `metrics.predictedSalesToday` | int | X | `targetDate` 예측 매출(원). `targetDate`가 저장된 예측 구간을 벗어난 경우(예: 새 업로드 전 월 경계) 이 필드가 없음. 이력 조건을 충족하지 못한 매장은 애초에 이 API를 호출하지 않으므로 이 사유로는 발생하지 않는다(3.3절) |
 | `metrics.hourlyProfile[]` | array | O | 시간대별 매출 분포 |
 | `metrics.hourlyProfile[].dayType` | string | O | `WEEKDAY` / `WEEKEND` — 이 매장은 주말과 평일의 시간대 패턴이 크게 달라(주말 특정 시간대가 평일 대비 수 배) 구분 없이 평균하면 카드 근거가 틀어짐 |
 | `metrics.hourlyProfile[].hour` | int | O | 0~23 |
@@ -437,7 +437,6 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 | `data.solutionCards[].summaryText` | string | 목록에 표시할 요약 |
 | `data.solutionCards[].detailText` | string | 상세 내용. **최대 1000자**(항목별 기준) |
 | `data.modelVersion` | string | `claude-sonnet-4-5` |
-| `data.promptVersion` | string | 프롬프트 버전 |
 
 ```json
 {
@@ -451,11 +450,12 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
         "detailText": "오후 비피크 시간대 방문 유도를 위해..."
       }
     ],
-    "modelVersion": "claude-sonnet-4-5",
-    "promptVersion": "v2"
+    "modelVersion": "claude-sonnet-4-5"
   }
 }
 ```
+
+**`promptVersion`은 응답에 없다.** 프롬프트 버전은 날짜형 `VERSION` 상수(예: `prompts/solution/2026-09-16.py`)로 코드 내부에서만 관리하며 API로 노출하지 않는다.
 
 **`evidence` 와 `aiInsight` 는 내리지 않는다.**
 
@@ -555,28 +555,45 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 |---|---|---|---|
 | `userId` / `storeId` | int | O | 사용자·매장 ID |
 | `question` | string | O | 사용자 질문 원문. **공백 제외 1~300자**(Backend 가 이미 검증하므로 AI 는 재검증하지 않는다) |
-| `history` | array | X | 최근 대화 이력(세션 개념 없음, 사용자당 이력 하나) |
-| `context` | object | O | 진입 화면에서 전달된 솔루션 컨텍스트 |
-| `context.type` | string | O | `SOLUTION_SUMMARY`(SOL-01) / `SOLUTION_DETAIL`(SOL-02) / `SAVED_SOLUTION`(SOL-04) |
-| `context.content` | string | O | 해당 화면에서 보고 있던 솔루션 내용 |
+| `history` | array | X | 최근 대화 이력(세션 개념 없음, 사용자당 이력 하나). 기본값 빈 배열 |
+| `history[].role` | string | O | `USER` / `ASSISTANT` (대문자 고정) |
+| `history[].content` | string | O | 메시지 내용 |
+| `context` | array | O | 진입 화면에서 전달된 솔루션 카드 목록. 카드 구조는 솔루션 생성 응답(7.2절 `solutionCards`)과 동일 |
+| `context[].rankNo` | int | O | 카드 순서 |
+| `context[].title` | string | O | 카드 제목 |
+| `context[].summaryText` | string | O | 카드 요약 |
+| `context[].detailText` | string | O | 카드 상세 |
+| `context[].evidence` | string 또는 `null` | X | 카드 근거(있을 때만) |
 
 ```json
 {
   "userId": 1,
   "storeId": 1024,
   "question": "오늘 솔루션 왜 이렇게 나왔어?",
-  "history": [ { "role": "user", "content": "지난주 매출 어땠어?" } ],
-  "context": { "type": "SOLUTION_DETAIL", "content": "오늘 생성된 솔루션 상세보기(SOL-02) 전체 내용" }
+  "history": [ { "role": "USER", "content": "지난주 매출 어땠어?" } ],
+  "context": [
+    {
+      "rankNo": 1,
+      "title": "평일 14~17시 프로모션 진행",
+      "summaryText": "비피크 시간대 방문을 늘리는 할인을 제안합니다.",
+      "detailText": "오후 비피크 시간대 방문 유도를 위해...",
+      "evidence": null
+    }
+  ]
 }
 ```
 
 #### 📤 응답 (200, SSE 스트리밍 · 청크 단위)
 
+실제 토큰 단위 스트리밍이다(PR #49, 2026-09-20). `answerChunk`(정상 답변 조각)와 `error`(실패) 두 종류의 이벤트가 같은 `data: {...}\n\n` 라인 형식으로 내려온다.
+
+**정상 응답**
+
 | 필드 | 타입 | 설명 |
 |---|---|---|
-| `event` | string | 이벤트 종류. 답변 조각은 `answerChunk` |
-| `data.content` | string | 답변 조각 |
-| `data.evidence` | object 또는 `null` | 해당 조각의 근거 지표(있을 때만). 서버가 산출한 값과 일치해야 한다 |
+| `event` | string | `answerChunk` |
+| `data.content` | string | 답변 조각(토큰 단위) |
+| `data.evidence` | object 또는 `null` | 직전 툴 조회로 얻은 근거 지표. 툴을 부르지 않고 답하면 계속 `null` |
 
 ```
 data: {"event":"answerChunk","data":{"content":"오늘 솔루션은 오후 14~17시 매출이","evidence":null}}
@@ -584,19 +601,40 @@ data: {"event":"answerChunk","data":{"content":" 다른 시간대보다 낮아�
 data: [DONE]
 ```
 
-종료 시그널은 `data: [DONE]` 을 유지한다. JSON 이 아니므로 **파싱 전에 먼저 확인**해야 한다.
+**실패 응답 — `error` 이벤트**
+
+| 필드 | 타입 | 설명 |
+|---|---|---|
+| `event` | string | `error` |
+| `data.code` | string | `AI_TIMEOUT` / `AI_GENERATION_ERROR` / `AI_TOOL_ERROR` |
+| `data.message` | string | 사용자에게 보여줄 안내 문구 |
+
+```
+data: {"event":"error","data":{"code":"AI_TIMEOUT","message":"응답 생성이 시간을 초과했습니다. 다시 시도해주세요."}}
+data: [DONE]
+```
+
+| 코드 | 상황 | 비고 |
+|---|---|---|
+| `AI_TIMEOUT` | 모델 호출 타임아웃 | 예전엔 `504`로 문서화됐던 것 |
+| `AI_GENERATION_ERROR` | 모델 호출 실패(Anthropic API 오류) | 예전엔 `502` 의도였으나 API 정의서엔 `500`만 있어 맞춤 |
+| `AI_TOOL_ERROR` | BE 조회 툴이 2회 연속 실패 | 예전엔 실패 문구를 정상 답변처럼 `answerChunk`로 내려보냈는데, ERD `chat_messages.status`의 `FAILED` 값과 맞추려고 `error` 이벤트로 바꿨다 |
+
+**⚠️ 왜 HTTP 오류 상태코드(422 제외) 대신 인스트림 이벤트로 바뀌었나** — `StreamingResponse`는 응답을 시작하는 순간 HTTP `200`을 이미 확정해서 내려보낸다. 스트리밍이 시작된 뒤에는 `502`·`504`·`500` 같은 HTTP 상태로 격상할 수 없어, 실패도 SSE 메시지(`event:"error"`)로만 전달한다. **이 메시지 모양은 아직 BE와 확정된 계약이 아니다** — API 정의서에 없던 새 형태라, `chat_messages.status=FAILED` 매핑 등을 BE와 함께 정해야 한다(`docs/STATE.md` 2026-09-20, Issue #48).
+
+종료 시그널은 `data: [DONE]` 을 유지하며, `error` 이벤트 뒤에도 마지막에 내려온다. JSON 이 아니므로 **파싱 전에 먼저 확인**해야 한다.
 
 답변은 **최대 1000토큰 미만**으로 생성한다(제품 정책 확정). 컨텍스트만으로 부족하면 LangGraph 기반 단일 에이전트가 AI→Backend 조회 툴을 직접 호출해 지표를 조회한 뒤 답변한다(v1 MVP 는 4종). 추천 질문·대화 이력 저장은 Backend 책임이며 AI 서버는 순수 답변 생성만 담당한다.
 
 #### ⚠️ 오류 응답
 
-| 상태코드 | 상황 |
+| 상태코드/이벤트 | 상황 |
 |---|---|
-| `403` | 매출 이력 부족으로 챗봇 이용 불가(`missingData: ["INSUFFICIENT_HISTORY"]`). 예측·인사이트는 `422`·`200` 인데 챗봇만 `403` 인 것은 Backend 판단 영역으로 남겨두었다 |
-| `422` | 필수 필드 누락 / 형식 오류 |
-| `502` | 모델 공급자 호출 실패 |
-| `504` | 응답 생성 시간 초과 |
-| `500` | 답변 생성 실패 |
+| `422` (HTTP) | 필수 필드 누락 / 형식 오류 — 스트리밍 시작 **전** 검증이라 실제 HTTP 상태로 내려간다 |
+| `403` (HTTP, ⚠️ 코드 미구현) | 매출 이력 부족으로 챗봇 이용 불가(`missingData: ["INSUFFICIENT_HISTORY"]`) — 2026-09-20 기준 AI 서버 코드(`app/api/chat.py`)에는 이 체크 자체가 없다. Backend가 호출 전에 막는 구조인지, AI가 반환해야 하는지 확인 필요. 다른 엔드포인트처럼 `200`+`INSUFFICIENT_DATA`로 통일하는 방향도 논의는 됐으나 미확정 |
+| `event:"error"` (`AI_TIMEOUT`) | 모델 타임아웃. HTTP 상태는 `200` 그대로, 위 응답 섹션 참고 |
+| `event:"error"` (`AI_GENERATION_ERROR`) | 모델 호출 실패 |
+| `event:"error"` (`AI_TOOL_ERROR`) | 조회 툴 2회 연속 실패 |
 
 
 ### 7.5 메뉴 사진 인식 — `POST /internal/v1/ai/menu-recognition` (v2, 설계만·미착수)
@@ -634,7 +672,7 @@ data: [DONE]
 | 변경 용이성 | 예측 모델(Ridge→TimesFM-3), LLM(Claude API→로컬 vLLM) 교체 시 Backend·FE 계약 변경 최소화 — `modelVersion` 필드로만 드러남 |
 | 운영 안정성 | 배치성(예측·솔루션·인사이트)과 실시간성(챗봇) 워크로드를 같은 서버가 처리하지만 API 경계가 분리돼 있어 추후 서버 분리도 가능 |
 | 데이터 일관성 | LLM 에는 Backend 가 계산한 `metrics` 만 넘기고 요일·공휴일은 서비스가 `targetDate` 로 계산해 프롬프트에 넣는다. 모델이 달력을 추정하지 않는다 |
-| 정확도 근거 추적 | `modelVersion`·`promptVersion` 으로 "어떤 모델·프롬프트가 만든 카드인지" 역추적 가능. 숫자 단위 근거(`evidence`)는 확정 계약에서 Backend 책임으로 이동했다 |
+| 정확도 근거 추적 | `modelVersion` 으로 "어떤 모델이 만든 카드인지" 역추적 가능. 프롬프트 버전은 날짜형 `VERSION` 상수로 코드 내부에서만 관리(API 미노출). 숫자 단위 근거(`evidence`)는 확정 계약에서 Backend 책임으로 이동했다 |
 | 신규 매장 온보딩 | forecast·solutions는 3개월 게이트로 막혀도, insights는 14일 기준만 넘으면 첫 업로드부터 매출분석 화면에 관찰형 인사이트 제공 |
 | 보안 | AI 서버는 Backend 보안그룹에서만 접근 가능. 사용자 토큰은 AI 서버에 도달하지 않음 |
 
