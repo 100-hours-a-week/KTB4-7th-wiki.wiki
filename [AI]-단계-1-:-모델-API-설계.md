@@ -436,7 +436,8 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 | `data.solutionCards[].title` | string | 카드 제목(한 줄) |
 | `data.solutionCards[].summaryText` | string | 목록에 표시할 요약 |
 | `data.solutionCards[].detailText` | string | 상세 내용. **최대 1000자**(항목별 기준) |
-| `data.modelVersion` | string | `claude-sonnet-4-5` |
+| `data.solutionCards[].evidence` | string 또는 `null` | 이 카드를 제안한 이유를 지표에서 인용한 한 문장. LLM 이 못 뽑으면 `null` |
+| `data.modelVersion` | string | `{provider}:{model}` (예: `anthropic:claude-sonnet-4-5`) |
 
 ```json
 {
@@ -447,20 +448,36 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
         "rankNo": 1,
         "title": "평일 14~17시 프로모션 진행",
         "summaryText": "비피크 시간대 방문을 늘리는 할인을 제안합니다.",
-        "detailText": "오후 비피크 시간대 방문 유도를 위해..."
+        "detailText": "오후 비피크 시간대 방문 유도를 위해...",
+        "evidence": "평일 14시 매출이 30,000원으로 주말 같은 시간대(92,000원)보다 낮습니다."
       }
     ],
-    "modelVersion": "claude-sonnet-4-5"
+    "modelVersion": "anthropic:claude-sonnet-4-5"
   }
 }
 ```
 
-**`promptVersion`은 응답에 없다.** 프롬프트 버전은 날짜형 `VERSION` 상수(예: `prompts/solution/2026-09-16.py`)로 코드 내부에서만 관리하며 API로 노출하지 않는다.
+`rankNo` 는 **1·2·3 이 하나씩만** 나오고 `title` 은 200자를 넘지 않는다. ERD `solutions`
+테이블의 `UNIQUE (solution_bundle_id, rank_no)` 와 `VARCHAR(200)` 을 AI 쪽에서 먼저
+검증하기 때문이다(어긋나면 1회 재시도). 여기서 막지 않으면 AI 는 200 을 돌려주고
+BE 가 INSERT 할 때 터진다.
 
-**`evidence` 와 `aiInsight` 는 내리지 않는다.**
+**`promptVersion`은 응답에 없다.** 프롬프트 버전은 파일 안의 날짜형 `VERSION` 상수(예: `app/prompts/solution.py` 의 `VERSION = "2026-09-22"`)로 코드 내부에서만 관리하며 API로 노출하지 않는다. 프롬프트가 바뀌면 **새 파일을 만들지 않고 그 상수만 올린다** — 과거 내용은 git 히스토리로 추적한다.
 
-- `evidence` — 초기 설계는 AI 가 `{metric, period, value}` 구조화 객체를 주고 Backend 가 화면 문장으로 가공하는 구조였다. 확정 계약에서는 AI 응답에서 빠졌고, ERD `solutions` 테이블에도 컬럼이 없다. SOL-01-01 화면의 "근거" 문장은 **Backend 가 분석 지표에서 직접 만든다**(9장 미확정 항목).
-- `aiInsight` — 매출분석 인사이트는 7.3절의 별도 엔드포인트가 담당한다. 솔루션과 인사이트는 **LLM 을 각각 1회씩** 호출한다.
+**`aiInsight` 는 내리지 않는다.** 매출분석 인사이트는 7.3절의 별도 엔드포인트가 담당한다. 솔루션과 인사이트는 **LLM 을 각각 1회씩** 호출한다.
+
+**`evidence` 는 AI 가 생성한다** (2026-09-21 결정, 그 전 서술에서 뒤집힘).
+
+초기 설계는 `{metric, period, value}` 구조화 객체였고, 한때는 "AI 응답에서 빠졌고 Backend 가
+직접 만든다"로 정리됐었다. 실제로는 **만드는 쪽이 없는 채로 남아 있었다** — API 정의서의 FE
+조회 응답 예시에는 `evidence` 가 있는데, AI 는 생성하지 않고 ERD 에도 컬럼이 없었다.
+
+최종 결정은 **AI 가 한 문장 문자열로 생성**하는 것이다. 챗봇의 `evidence`(구조화 객체, 화면
+비노출, 수치 검증용)와 이름만 같고 용도가 다르다 — 솔루션 쪽은 **점주에게 보여주는 근거
+문장**이다. BE 에 `solutions.evidence_text TEXT NULL` 컬럼을 요청해 둔 상태다.
+
+> **규칙: 처방에는 근거가 붙고, 관찰에는 안 붙는다.** 인사이트에 `evidence` 를 두지 않는
+> 이유도 같다 — 인사이트는 관찰이라 문장 자체가 이미 근거다.
 
 #### ⚠️ 오류 응답
 
@@ -477,7 +494,7 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 
 매출분석 화면(AN-01 ③ "AI가 발견했어요")에 노출할 **관찰형 인사이트**를 생성한다. 실측 집계만 입력받으며 예측값은 쓰지 않는다 — 따라서 `forecast/batch`의 3개월 게이트와 무관하게 동작한다.
 
-`solutions/generate`와의 차이: 이 API는 "무슨 일이 일어났는가"만 서술하고 행동을 처방하지 않는다. 처방(카드 `detailContent`)은 솔루션 쪽 책임이다. 이 차이 때문에 최소 데이터 기준도 솔루션보다 낮게 잡을 수 있다 — 관찰이 틀렸을 때의 위험이 처방이 틀렸을 때보다 작기 때문이다.
+`solutions/generate`와의 차이: 이 API는 "무슨 일이 일어났는가"만 서술하고 행동을 처방하지 않는다. 처방(카드 `detailText`)은 솔루션 쪽 책임이다. 이 차이 때문에 최소 데이터 기준도 솔루션보다 낮게 잡을 수 있다 — 관찰이 틀렸을 때의 위험이 처방이 틀렸을 때보다 작기 때문이다.
 
 **호출 시점**: 고정된 시각(예: 매월 1일 00:00)이 아니라 **업로드(데이터 갱신) 이벤트**마다 호출한다. 업로드가 보통 월 1회이므로 결과적으로 월 1회 갱신되지만, 한 달에 여러 번 업로드하면 그때마다 갱신되고, 과거 데이터를 한 번에 여러 달치 올리면 그 시점에 한 번만 호출된다. 생성된 인사이트는 다음 업로드 전까지 그대로 재사용하며 매일 재호출하지 않는다.
 
@@ -554,6 +571,7 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 | 필드 | 타입 | 필수 | 설명 |
 |---|---|---|---|
 | `userId` / `storeId` | int | O | 사용자·매장 ID |
+| `chatDate` | string | X | 대화 시점 날짜(`YYYY-MM-DD`). 모델이 "지난달" 같은 상대 기간을 절대 날짜로 바꿔 `period=CUSTOM` 으로 조회하는 데 쓴다. **없으면 이번 달만 조회하고 나머지는 증감률로 역산한다**(2026-09-22 실호출로 확인) |
 | `question` | string | O | 사용자 질문 원문. **공백 제외 1~300자**(Backend 가 이미 검증하므로 AI 는 재검증하지 않는다) |
 | `history` | array | X | 최근 대화 이력(세션 개념 없음, 사용자당 이력 하나). 기본값 빈 배열 |
 | `history[].role` | string | O | `USER` / `ASSISTANT` (대문자 고정) |
@@ -569,6 +587,7 @@ Ridge 는 점추정만 내므로 구간이 따라오지 않는다. 대신 매장
 {
   "userId": 1,
   "storeId": 1024,
+  "chatDate": "2026-06-30",
   "question": "오늘 솔루션 왜 이렇게 나왔어?",
   "history": [ { "role": "USER", "content": "지난주 매출 어땠어?" } ],
   "context": [

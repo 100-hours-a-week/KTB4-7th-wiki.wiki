@@ -140,7 +140,7 @@ flowchart LR
 | 버저닝 | URL 경로(`/v1`) + 응답에 `modelVersion` 포함. 프롬프트 버전은 날짜형 `VERSION` 상수로 코드 내부에서만 관리하며 API로 노출하지 않는다 |
 | 계약 관리 | OpenAPI 스펙을 레포에 커밋, 스펙 우선 개발. 변경은 PR 리뷰 |
 | 하위 호환 | 필드 추가는 허용, 삭제·타입 변경은 버전 상향 |
-| 저장 스냅샷 | `saved_solutions`는 생성 시점의 `modelVersion`을 저장해 사후 추적 가능 (⚠️ `promptVersion`·`evidence`는 solutions/generate 응답에서 빠져 있어 함께 저장할 수 없음 — 저장 방식 재검토 필요) |
+| 저장 스냅샷 | `saved_solutions`는 생성 시점의 `modelVersion`을 저장해 사후 추적 가능 . `evidence`는 2026-09-21 결정으로 AI 가 생성하며 `solutions.evidence_text` 에 저장한다(BE 컬럼 추가 요청 중). `promptVersion`은 응답에 없어 저장 대상이 아니다 |
 | 인증 | 2026-09-16 팀 결정으로 앱 레벨 API 키 인증을 BE↔AI 양방향 모두 제거하고 보안그룹(네트워크) 경계로 대체했다(`X-Internal-Api-Key` 폐기). LLM API 키는 AI 서버에만 보관하고 클라이언트에 노출하지 않는다 |
 | 권한 | `storeId` 소유권을 BE에서 검증한 뒤 AI를 호출한다. AI는 전달받은 `storeId` 범위만 조회한다 |
 | DB 접근 | AI 서버는 서비스 DB(`sales_forecasts`·`solution_bundles` 등)에 직접 접근하지 않는다. `forecast/batch`·`solutions/generate` 결과는 분석 모듈(BE)이 받아 저장하며, AI 서버는 DB 자격증명을 갖지 않는다. 프롬프트 캐싱은 Claude API 가 제공하는 기능(`cache_control`)을 쓰므로 별도 캐시 저장소를 두지 않는다 — 클라우드 V2 설계도 캐시 계층을 도입하지 않기로 했다 |
