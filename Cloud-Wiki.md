@@ -12,7 +12,7 @@
 
 
 ### 개발
-- 마일스톤 1: 애플리케이션 Docker Image 구성
-- 마일스톤 2: Docker Compose 기반 서비스 실행 환경 구성
-- 마일스톤 3: Docker Compose 기반 CI/CD 파이프라인 구성
-- 마일스톤 4: IaC를 활용한 기본 인프라(VPC, EC2, SG 등) 구성
+- **[M13]** 현재 Docker Compose 기반 구조의 한계 분석
+- `[M14]** ECS 또는 EC2 Auto Scaling 기반 배포 구조 구현, (선택) 데이터베이스 무중단 마이그레이션`
+- `[M15]** IaC 업데이트 및 확장된 인프라 구조 문서화`
+- **[M16]** CI/CD 파이프라인 재설계
