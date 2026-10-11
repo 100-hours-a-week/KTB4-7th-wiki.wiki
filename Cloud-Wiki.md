@@ -10,6 +10,9 @@
 ### 2차 설계
 - [[2차 설계 - 4단계:  컨테이너 기반 서비스 확장 및 운영 자동화 설계|https://github.com/100-hours-a-week/KTB4-7th-wiki/wiki/%EC%BB%A8%ED%85%8C%EC%9D%B4%EB%84%88-%EA%B8%B0%EB%B0%98-%EC%84%9C%EB%B9%84%EC%8A%A4-%ED%99%95%EC%9E%A5-%EB%B0%8F-%EC%9A%B4%EC%98%81-%EC%9E%90%EB%8F%99%ED%99%94-%EC%84%A4%EA%B3%84]]
 
+### 3차 설계
+- [[3차 설계 - 5단계:  k8s 기반 운영 플랫폼 설계|]]
+
 
 ### 개발
 - **[M13]** 현재 Docker Compose 기반 구조의 한계 분석
